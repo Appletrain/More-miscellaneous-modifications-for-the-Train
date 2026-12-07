@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * can leak at runtime.
  */
 class AccountCoinRewardMixinsTargetTest {
-    private static final String SRE_JAR = "libs/star_rail_express-5.0.0.jar";
+    private static final String SRE_JAR = System.getProperty("habitrain.test.sreJar", "libs/star_rail_express-5.0.0.jar");
     private static final String PROGRESSION = "io/wifi/starrailexpress/progression/ProgressionDataManager";
     private static final String PROGRESSION_STATE = "io/wifi/starrailexpress/progression/ProgressionState";
 

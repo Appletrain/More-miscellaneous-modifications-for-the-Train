@@ -254,7 +254,13 @@ tasks.named("test", Test).configure {
     binaryResultsDirectory.set(stagedTestBinaryResultsDir)
     reports.junitXml.outputLocation.set(stagedTestXmlReportDir)
     reports.html.outputLocation.set(stagedTestHtmlReportDir)
-    doFirst { stagedTestTempDir.mkdirs() }
+    doFirst {
+        stagedTestTempDir.mkdirs()
+        def sreDep = project.dependencies.create("org.agmas:star_rail_express:${project.sre_version}") { transitive = false }
+        def coreDep = project.dependencies.create("com.habitrain.core:habitrain_core:${project.core_version}") { transitive = false }
+        systemProperty 'habitrain.test.sreJar', project.configurations.detachedConfiguration(sreDep).singleFile.absolutePath
+        systemProperty 'habitrain.test.coreJar', project.configurations.detachedConfiguration(coreDep).singleFile.absolutePath
+    }
     dependsOn(tasks.named("stageTestRuntime"))
     finalizedBy(cleanupStagedTestRuntime)
     // Gradle's Windows test worker corrupts non-ASCII classpath entries.

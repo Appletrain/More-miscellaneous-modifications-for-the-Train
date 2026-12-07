@@ -31,8 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class MatchDetailRecordMixinsTargetTest {
 
-    private static final String SRE_JAR = "libs/star_rail_express-5.0.0.jar";
-    private static final String CORE_JAR = "libs/habitrain_core-2.1.2.jar";
+    private static final String SRE_JAR = System.getProperty("habitrain.test.sreJar", "libs/star_rail_express-5.0.0.jar");
+    private static final String CORE_JAR = System.getProperty("habitrain.test.coreJar", "libs/habitrain_core-2.1.2.jar");
 
     @Test
     void recordServiceAndPayloadTargetsExist() throws Exception {

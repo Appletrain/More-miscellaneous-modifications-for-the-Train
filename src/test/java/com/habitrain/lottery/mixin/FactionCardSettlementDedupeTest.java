@@ -45,7 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class FactionCardSettlementDedupeTest {
 
-    private static final String SRE_JAR = "libs/star_rail_express-5.0.0.jar";
+    private static final String SRE_JAR = System.getProperty("habitrain.test.sreJar", "libs/star_rail_express-5.0.0.jar");
     private static final String PROGRESSION = "io/wifi/starrailexpress/progression/ProgressionDataManager";
 
     @TempDir
