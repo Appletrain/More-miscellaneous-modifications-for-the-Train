@@ -1,0 +1,12 @@
+.gradle/
+build/
+bin/
+run/
+logs/
+out/
+.idea/
+*.iml
+*.log
+libs/*.jar
+!libs/README.md
+*.bak

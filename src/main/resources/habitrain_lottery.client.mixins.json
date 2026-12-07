@@ -1,0 +1,18 @@
+{
+    "required": false,
+    "package": "com.habitrain.lottery.mixin.client",
+    "plugin": "com.habitrain.lottery.mixinplugin.HabiLotteryMixinPlugin",
+    "compatibilityLevel": "JAVA_21",
+    "client": [
+        "MapIntroduceEmptyMixin",
+        "ClientPlayerTitlePrefixMixin",
+        "BackpackScreenMixin",
+        "LoginCalendarBlockClientMixin",
+        "IndependentSkinRendererMixin",
+        "WarehouseHoldKeyMixin",
+        "MatchRecordsScreenMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

@@ -1,0 +1,36 @@
+{
+    "required": false,
+    "package": "com.habitrain.lottery.mixin",
+    "plugin": "com.habitrain.lottery.mixinplugin.HabiLotteryMixinPlugin",
+    "compatibilityLevel": "JAVA_21",
+    "mixins": [
+        "StoredUserEntryAccessor",
+        "MatchRecordStoreMixin",
+        "MatchRecordServiceMixin",
+        "MatchRecordNetworkMixin",
+        "GameReplayManagerDetailMixin",
+        "ShopCoinLedgerMixin",
+        "TaskCoinRecordMixin",
+        "MinigameTaskRecordMixin",
+        "NaturalEconomyRecordMixin",
+        "MagnateIncomeRecordMixin",
+        "AccountantIncomeRecordMixin",
+        "AvariciousIncomeRecordMixin",
+        "ModifierEffectsRecordMixin",
+        "KillCoinRecordMixin",
+        "GoldPickupRecordMixin",
+        "BackpackManagerMixin",
+        "FactionCardTypeRoleIdMixin",
+        "ProgressionDataManagerMixin",
+        "MurderFactionCardRefundMixin",
+        "DailyTaskProgressionMixin",
+        "NameTagInventoryPersistMixin",
+        "NameTagGenerateLiteralMixin",
+        "NameTagSyncVisibilityMixin",
+        "ServerPlayerTabTitleMixin",
+        "GrenadeImpactEffectMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

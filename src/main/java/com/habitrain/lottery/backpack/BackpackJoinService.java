@@ -1,0 +1,144 @@
+package com.habitrain.lottery.backpack;
+
+import com.habitrain.lottery.HabiLotteryMod;
+import com.habitrain.lottery.storage.WorldLotteryPaths;
+import io.wifi.starrailexpress.backpack.BackpackManager;
+import io.wifi.starrailexpress.progression.ProgressionState.FactionCardType;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * JOIN overlay of world backpack JSON onto SRE memory.
+ *
+ * <p>Existing JSON (including zeros) is the authority. A missing file seeds JSON from
+ * SRE (add-only). Corrupt JSON is not applied and not replaced with zeros.
+ */
+public final class BackpackJoinService {
+    private static final Set<UUID> PENDING_RETRY = ConcurrentHashMap.newKeySet();
+    private static final Set<UUID> CORRUPT_UNSAVED = ConcurrentHashMap.newKeySet();
+
+    private BackpackJoinService() {
+    }
+
+    public static void apply(ServerPlayer player) {
+        apply(player, false);
+    }
+
+    public static void forget(UUID uuid) {
+        if (uuid != null) {
+            PENDING_RETRY.remove(uuid);
+            CORRUPT_UNSAVED.remove(uuid);
+        }
+    }
+
+    public static void clearAll() {
+        PENDING_RETRY.clear();
+        CORRUPT_UNSAVED.clear();
+    }
+
+    private static void apply(ServerPlayer player, boolean retry) {
+        if (player == null || !WorldLotteryPaths.ready()) {
+            return;
+        }
+        UUID uuid = player.getUUID();
+        boolean ok;
+        try {
+            ok = applyOnce(player, retry);
+        } catch (Exception e) {
+            HabiLotteryMod.LOGGER.error("applyLocalBackpack failed for {}", uuid, e);
+            ok = false;
+        }
+        if (ok) {
+            PENDING_RETRY.remove(uuid);
+            CORRUPT_UNSAVED.remove(uuid);
+            return;
+        }
+        HabiLotteryMod.LOGGER.error("applyLocalBackpack failed for {}", uuid);
+        if (retry) {
+            PENDING_RETRY.remove(uuid);
+            return;
+        }
+        if (!PENDING_RETRY.add(uuid)) {
+            return;
+        }
+        MinecraftServer server = player.getServer();
+        if (server == null) {
+            PENDING_RETRY.remove(uuid);
+            return;
+        }
+        server.execute(() -> {
+            ServerPlayer online = server.getPlayerList().getPlayer(uuid);
+            if (online == null) {
+                PENDING_RETRY.remove(uuid);
+                return;
+            }
+            apply(online, true);
+        });
+    }
+
+    private static boolean applyOnce(ServerPlayer player, boolean retry) {
+        UUID uuid = player.getUUID();
+        if (!retry) {
+            LocalBackpackStore.LoadResult load = LocalBackpackStore.loadResult(uuid);
+            if (load.corrupt()) {
+                HabiLotteryMod.LOGGER.error(
+                        "Corrupt backpack JSON for {}, skipping overlay/save (will retry once)",
+                        uuid);
+                CORRUPT_UNSAVED.add(uuid);
+                return false;
+            }
+            if (load.ok()) {
+                overlay(player, load.cards(), load.factionCardsPendingJoin());
+            } else if (!LocalBackpackStore.saveFromEnumMap(uuid, BackpackManager.getCards(player))) {
+                HabiLotteryMod.LOGGER.error("Failed seeding backpack JSON from SRE for {}", uuid);
+                return false;
+            }
+            // 注意：这里曾调用 DailyFactionCardService.grantLoginCard（每日白送 4 张阵营卡）。
+            // 1.1.29 起取消，登录奖励改为每日任务终端上的「每日登录」任务（160 绿苹果）。
+        } else if (CORRUPT_UNSAVED.contains(uuid)) {
+            HabiLotteryMod.LOGGER.error(
+                    "Corrupt backpack JSON for {} still unreadable, leaving unsaved", uuid);
+            return false;
+        }
+        boolean saved = LocalBackpackStore.saveFromEnumMap(uuid, BackpackManager.getCards(player));
+        if (!saved) {
+            HabiLotteryMod.LOGGER.error("Failed persisting backpack JSON for {}", uuid);
+            return false;
+        }
+        BackpackManager.resend(player);
+        return true;
+    }
+
+    private static void overlay(ServerPlayer player, Map<String, Integer> local, boolean addOnly) {
+        Map<FactionCardType, Integer> current = BackpackManager.getCards(player);
+        overlayCards(current, local, addOnly, (type, delta) -> BackpackManager.addCard(player, type, delta));
+    }
+
+    static void overlayCards(
+            Map<FactionCardType, Integer> current,
+            Map<String, Integer> local,
+            boolean addOnly,
+            java.util.function.BiConsumer<FactionCardType, Integer> addCard
+    ) {
+        LocalBackpackStore.runWithApplyingCommitted(() -> {
+            for (FactionCardType type : FactionCardType.values()) {
+                if (type == FactionCardType.NONE) {
+                    continue;
+                }
+                int want = local == null ? 0 : local.getOrDefault(
+                        type.questKey.toLowerCase(java.util.Locale.ROOT),
+                        local.getOrDefault(type.questKey, 0));
+                int have = current == null ? 0 : current.getOrDefault(type, 0);
+                int delta = (addOnly ? Math.max(want, have) : want) - have;
+                if (delta != 0) {
+                    addCard.accept(type, delta);
+                }
+            }
+        });
+    }
+}
