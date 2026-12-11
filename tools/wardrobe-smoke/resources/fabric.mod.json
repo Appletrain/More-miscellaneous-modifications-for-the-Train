@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "habitrain_wardrobe_smoke",
+  "version": "1.0.0",
+  "name": "First-Class Wardrobe 6-State GUI Smoke",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.habitrain.lottery.test.WardrobeSmoke"]
+  }
+}

@@ -3,6 +3,7 @@ package com.habitrain.lottery.grant;
 import com.habitrain.lottery.HabiLotteryMod;
 import com.habitrain.lottery.backpack.ActiveCardForces;
 import com.habitrain.lottery.backpack.FactionCardRoleTypes;
+import com.habitrain.lottery.card.CardUseCooldowns;
 import com.habitrain.lottery.card.CardUseService;
 import com.habitrain.lottery.daily.config.DailyTaskTracker;
 import io.wifi.starrailexpress.api.SRERole;
@@ -95,6 +96,7 @@ public final class CardForceGuaranteeHook {
         if (honored) {
             FactionCardType cardType = FactionCardRoleTypes.fromRoleTypeId(requested);
             ActiveCardForces.remove(uid);
+            CardUseCooldowns.markCardHonoredInMatch(uid);
             if (online != null && cardType != FactionCardType.NONE) {
                 DailyTaskTracker.onCardUsed(online, cardType.name().toLowerCase(Locale.ROOT));
             }

@@ -154,8 +154,36 @@ class MatchDetailRecordMixinsTargetTest {
 
         assertNotNull(findMethod(screen, "rebuildDetailLines"), "rebuildDetailLines missing");
         assertNotNull(findMethod(screen, "detailContentH"), "detailContentH missing");
+        assertNotNull(findMethod(screen, "setTopBannerSlotHeight", "(I)V"), "setTopBannerSlotHeight missing");
+        assertNotNull(findMethod(screen, "configureDetailExtension"), "configureDetailExtension missing");
+        assertNotNull(findMethod(screen, "triggerRefresh", "()V"), "triggerRefresh missing");
+        assertNotNull(findMethod(screen, "retrySelectedRecord", "()V"), "retrySelectedRecord missing");
+        assertNotNull(findMethod(screen, "resetDetailScroll", "()V"), "resetDetailScroll missing");
         // In production intermediary jar, vanilla override names are obfuscated; verify non-empty method table and declared detail builder.
         assertEquals("rebuildDetailLines", findMethod(screen, "rebuildDetailLines").name);
+
+        // Verify MatchRecordsScreenMixin, MatchRecordsDetailView, and MatchRecordsNearbyTableBar use ZERO vanilla MC stone Button or EditBox widgets
+        for (String rel : List.of(
+                "build/classes/java/main/com/habitrain/lottery/mixin/client/MatchRecordsScreenMixin.class",
+                "build/classes/java/main/com/habitrain/lottery/client/record/MatchRecordsDetailView.class",
+                "build/classes/java/main/com/habitrain/lottery/client/record/MatchRecordsNearbyTableBar.class"
+        )) {
+            Path clsPath = Path.of(rel);
+            if (Files.isRegularFile(clsPath)) {
+                ClassNode clsNode = new ClassNode();
+                new ClassReader(Files.readAllBytes(clsPath)).accept(clsNode, 0);
+                for (MethodNode m : clsNode.methods) {
+                    for (AbstractInsnNode insn : m.instructions) {
+                        if (insn instanceof MethodInsnNode call) {
+                            assertFalse(call.owner.endsWith("gui/components/Button") || "net/minecraft/class_4185".equals(call.owner),
+                                    rel + " must not instantiate vanilla MC Button widgets: " + call.owner + "#" + call.name);
+                            assertFalse(call.owner.endsWith("gui/components/EditBox") || "net/minecraft/class_342".equals(call.owner),
+                                    rel + " must not instantiate vanilla MC EditBox widgets: " + call.owner + "#" + call.name);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @Test

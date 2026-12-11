@@ -313,6 +313,7 @@ public final class LotteryClientNetwork {
             context.client().execute(() -> {
                 ClientLotteryState.cardUseRemainingUses = payload.remainingUses();
                 ClientLotteryState.cardUseRemainingSelfUses = payload.remainingSelfUses();
+                ClientLotteryState.cardUseCooldownMatches = Math.max(0, payload.cooldownMatches());
                 Map<String, Integer> balances = GSON.fromJson(payload.balancesJson(),
                         new TypeToken<Map<String, Integer>>() { }.getType());
                 ClientLotteryState.cardBalances = balances == null ? Map.of() : balances;

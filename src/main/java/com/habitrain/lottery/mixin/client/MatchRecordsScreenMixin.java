@@ -1,23 +1,19 @@
 package com.habitrain.lottery.mixin.client;
 
+import com.habitrain.lottery.client.record.MatchRecordClient;
 import com.habitrain.lottery.client.record.MatchRecordsDetailView;
 import com.habitrain.lottery.client.record.MatchRecordsNearbyTableBar;
-import com.habitrain.lottery.client.record.MatchRecordClient;
 import com.habitrain.lottery.client.record.MatchReplayTableBridge;
 import net.exmo.sre.record.MatchRecord;
 import net.exmo.sre.record.client.ClientMatchRecordCache;
 import net.exmo.sre.record.client.MatchRecordsScreen;
+import net.exmo.sre.record.client.VoyageLedgerArt;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
-import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.util.FormattedCharSequence;
-import net.minecraft.util.Mth;
-import org.spongepowered.asm.mixin.Final;
+import org.lwjgl.glfw.GLFW;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -25,13 +21,11 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import org.lwjgl.glfw.GLFW;
-
-import java.util.List;
 
 /**
- * Adds a "查看详情" / "收起详情" toggle button (and {@code D} hotkey) to {@link MatchRecordsScreen}
- * while keeping the un-toggled view identical to upstream.
+ * Integrates {@code habitrain_lottery}'s detail-mode toggle capsule, structured economy/task
+ * settlement band, docked collapsible nearby-replay-table bar, and procedural chamfered brass
+ * 3D-replay / video-export dock buttons into {@link MatchRecordsScreen} (zero vanilla MC stone widgets).
  */
 @Mixin(MatchRecordsScreen.class)
 public abstract class MatchRecordsScreenMixin extends Screen implements MatchRecordClient.Status {
@@ -46,40 +40,13 @@ public abstract class MatchRecordsScreenMixin extends Screen implements MatchRec
     private MatchRecord selectedRecord;
 
     @Shadow(remap = false)
-    @Final
-    private List<FormattedCharSequence> detailLines;
-
-    @Shadow(remap = false)
-    private int usableWidth;
-
-    @Shadow(remap = false)
-    private int panelX;
-
-    @Shadow(remap = false)
-    private int rightX;
-
-    @Shadow(remap = false)
-    private int rightW;
-
-    @Shadow(remap = false)
-    private int panelY;
-
-    @Shadow(remap = false)
     private int detailScrollOffset;
-
-    @Shadow(remap = false)
-    private int maxDetailScroll;
 
     @Shadow(remap = false)
     private int listScrollOffset;
 
     @Shadow(remap = false)
     private void rebuildDetailLines() {
-    }
-
-    @Shadow(remap = false)
-    private int detailContentH() {
-        return 0;
     }
 
     @Shadow(remap = false)
@@ -93,14 +60,24 @@ public abstract class MatchRecordsScreenMixin extends Screen implements MatchRec
     private boolean habi$showAllDetails = false;
 
     @Unique
-    private boolean habi$recordUnavailable;
+    private boolean habi$recordUnavailable = false;
 
-    @Unique private Button habi$viewReplay;
-    @Unique private Button habi$exportReplay;
-    @Unique private final MatchRecordsNearbyTableBar habi$nearbyTableBar = new MatchRecordsNearbyTableBar();
+    @Unique
+    private final MatchRecordsNearbyTableBar habi$nearbyTableBar = new MatchRecordsNearbyTableBar();
+
+    @Unique
+    private int habi$viewBtnX, habi$viewBtnY, habi$viewBtnW, habi$viewBtnH;
+
+    @Unique
+    private int habi$exportBtnX, habi$exportBtnY, habi$exportBtnW, habi$exportBtnH;
 
     protected MatchRecordsScreenMixin(Component title) {
         super(title);
+    }
+
+    @Unique
+    private MatchRecordsScreen habi$self() {
+        return (MatchRecordsScreen) (Object) this;
     }
 
     @Inject(method = "init", at = @At("HEAD"))
@@ -108,32 +85,56 @@ public abstract class MatchRecordsScreenMixin extends Screen implements MatchRec
         if (this.selectedMatchId == null && this.selectedIndex < 0) {
             ClientMatchRecordCache.resetWindows();
         }
+        habi$self().setDetailToggleHintInstalled(true);
     }
 
     @Inject(method = "init", at = @At("RETURN"))
-    private void habi$addReplayButtons(CallbackInfo ci) {
-        int gap = 6, buttonWidth = Math.min(118, (width - 26) / 2);
-        int x = (width - buttonWidth * 2 - gap) / 2;
-        int y = height - 42;
-        habi$viewReplay = addRenderableWidget(Button.builder(
-                Component.translatable("screen.habitrain_core.replay_history.view_button"), b -> habi$openReplay(false))
-                .bounds(x, y, buttonWidth, 17).build());
-        habi$viewReplay.setTooltip(Tooltip.create(Component.translatable("screen.habitrain_core.replay_history.view_tip")));
-        habi$exportReplay = addRenderableWidget(Button.builder(
-                Component.translatable("screen.habitrain_core.replay_history.export"), b -> habi$openReplay(true))
-                .bounds(x + buttonWidth + gap, y, buttonWidth, 17).build());
-        habi$exportReplay.setTooltip(Tooltip.create(Component.translatable("screen.habitrain_core.replay_history.export_tip")));
-        habi$updateReplayButtons();
+    private void habi$syncSlotsOnInit(CallbackInfo ci) {
+        habi$syncSlotGeometry();
     }
 
     @Inject(method = "render", at = @At("HEAD"))
-    private void habi$refreshReplayButtons(GuiGraphics g, int x, int y, float delta, CallbackInfo ci) {
-        habi$updateReplayButtons();
+    private void habi$prepareDynamicSlots(GuiGraphics g, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+        habi$syncSlotGeometry();
     }
 
     @Unique
-    private void habi$updateReplayButtons() {
-        if (habi$viewReplay != null) habi$viewReplay.active = habi$exportReplay.active = this.selectedMatchId != null;
+    private void habi$syncSlotGeometry() {
+        MatchRecordsScreen screen = habi$self();
+        screen.setDetailToggleHintInstalled(true);
+        screen.setTopBannerSlotHeight(this.habi$nearbyTableBar.desiredSlotHeight());
+
+        boolean compact = screen.isCompactLayout();
+        if (this.selectedMatchId != null && this.selectedRecord != null) {
+            screen.setVerdictRightReservedWidth(
+                    MatchRecordsDetailView.computeReservedRightWidth(this.font, compact));
+        } else {
+            screen.setVerdictRightReservedWidth(0);
+        }
+
+        Component viewLabel = Component.translatableWithFallback(
+                "screen.habitrain_core.replay_history.view_button", "查看 3D 回放");
+        Component exportLabel = Component.translatableWithFallback(
+                "screen.habitrain_core.replay_history.export", "导出视频");
+
+        int btnH = compact ? 16 : 18;
+        int gap = compact ? 5 : 6;
+        int viewPad = compact ? 14 : 20;
+        int exportPad = compact ? 12 : 16;
+
+        habi$viewBtnW = Math.max(compact ? 68 : 82, this.font.width(viewLabel) + viewPad);
+        habi$exportBtnW = Math.max(compact ? 54 : 64, this.font.width(exportLabel) + exportPad);
+        habi$viewBtnH = habi$exportBtnH = btnH;
+
+        int dockRight = screen.getActionDockX() + screen.getActionDockW();
+        int btnY = screen.getActionDockY() + (screen.getActionDockH() - btnH) / 2;
+
+        habi$exportBtnX = dockRight - habi$exportBtnW;
+        habi$exportBtnY = btnY;
+        habi$viewBtnX = habi$exportBtnX - gap - habi$viewBtnW;
+        habi$viewBtnY = btnY;
+
+        screen.setActionDockReservedWidth(habi$viewBtnW + gap + habi$exportBtnW);
     }
 
     @Unique
@@ -143,49 +144,44 @@ public abstract class MatchRecordsScreenMixin extends Screen implements MatchRec
         }
     }
 
-    @Inject(method = "rebuildDetailLines", at = @At("HEAD"), cancellable = true, remap = false)
-    private void habi$rebuildExpandedDetails(CallbackInfo ci) {
-        int textW = Math.max(1, this.rightW - MatchRecordsDetailView.PANEL_PAD * 2 - MatchRecordsDetailView.SCROLL_W - 4);
-        if (this.selectedRecord == null && this.habi$recordUnavailable) {
-            this.detailLines.clear();
-            this.detailLines.addAll(this.font.split(Component.translatable(
-                    "screen.habitrain_lottery.records.unavailable").withStyle(ChatFormatting.GRAY), textW));
-            this.maxDetailScroll = this.detailScrollOffset = 0;
-            ci.cancel();
-            return;
-        }
-        if (!this.habi$showAllDetails || this.selectedMatchId == null || this.selectedRecord == null) {
-            return;
-        }
-        this.maxDetailScroll = MatchRecordsDetailView.buildDetailedContent(
-                this.font,
-                this.selectedRecord,
-                this.detailLines,
-                textW,
-                this.detailContentH()
-        );
-        this.detailScrollOffset = Mth.clamp(this.detailScrollOffset, 0, this.maxDetailScroll);
-        ci.cancel();
+    @Inject(method = "rebuildDetailLines", at = @At("HEAD"), remap = false)
+    private void habi$configureDetailExtension(CallbackInfo ci) {
+        MatchRecordsScreen screen = habi$self();
+        screen.setRecordUnavailableState(this.habi$recordUnavailable);
+        MatchRecordsDetailView.applyExtensionToScreen(screen, this.selectedRecord, this.habi$showAllDetails);
     }
 
     @Override
     public void habitrain$acceptRecord(MatchRecord record) {
-        if (record.matchId.equals(this.selectedMatchId)) {
+        if (record != null && record.matchId != null && record.matchId.equals(this.selectedMatchId)) {
             this.habi$recordUnavailable = false;
+            habi$self().setRecordUnavailableState(false);
             this.showRecord(record);
         }
     }
 
     @Override
     public void habitrain$recordUnavailable(String matchId) {
-        if (matchId.equals(this.selectedMatchId) && this.selectedRecord == null) {
+        if (matchId != null && matchId.equals(this.selectedMatchId) && this.selectedRecord == null) {
             this.habi$recordUnavailable = true;
+            habi$self().setRecordUnavailableState(true);
             this.rebuildDetailLines();
         }
     }
 
     @Inject(method = "selectIndex", at = @At("HEAD"), remap = false)
     private void habi$clearLoadError(int index, CallbackInfo ci) {
+        this.habi$recordUnavailable = false;
+        habi$self().setRecordUnavailableState(false);
+    }
+
+    @Inject(method = "triggerRefresh", at = @At("HEAD"), remap = false)
+    private void habi$clearErrorOnRefresh(CallbackInfo ci) {
+        this.habi$recordUnavailable = false;
+    }
+
+    @Inject(method = "retrySelectedRecord", at = @At("HEAD"), remap = false)
+    private void habi$clearErrorOnRetry(CallbackInfo ci) {
         this.habi$recordUnavailable = false;
     }
 
@@ -198,50 +194,82 @@ public abstract class MatchRecordsScreenMixin extends Screen implements MatchRec
     }
 
     @Inject(method = "render", at = @At("RETURN"))
-    private void habi$renderDetailToggleButton(
+    private void habi$renderLedgerExtensions(
             GuiGraphics guiGraphics,
             int mouseX,
             int mouseY,
             float partialTick,
             CallbackInfo ci
     ) {
+        MatchRecordsScreen screen = habi$self();
+
+        // 1) Verdict Plaque right-side detail mode toggle capsule
         MatchRecordsDetailView.renderToggleButton(
                 guiGraphics,
                 this.font,
                 this.selectedMatchId,
                 this.selectedRecord,
-                this.rightX,
-                this.rightW,
-                this.panelY,
+                screen,
                 mouseX,
                 mouseY,
                 this.habi$showAllDetails
         );
-        this.habi$nearbyTableBar.render(
-                guiGraphics,
-                this.font,
-                this.panelX,
-                this.usableWidth,
-                this.panelY,
-                mouseX,
-                mouseY
+
+        // 2) Integrated Bottom Action Dock right-side custom chamfered brass buttons
+        boolean hasSelection = this.selectedMatchId != null;
+        boolean viewHov = habi$isInButton(mouseX, mouseY, habi$viewBtnX, habi$viewBtnY, habi$viewBtnW, habi$viewBtnH);
+        boolean exportHov = habi$isInButton(mouseX, mouseY, habi$exportBtnX, habi$exportBtnY, habi$exportBtnW, habi$exportBtnH);
+
+        String viewLabel = Component.translatableWithFallback(
+                "screen.habitrain_core.replay_history.view_button", "查看 3D 回放").getString();
+        String exportLabel = Component.translatableWithFallback(
+                "screen.habitrain_core.replay_history.export", "导出视频").getString();
+
+        VoyageLedgerArt.drawChamferedButton(
+                guiGraphics, this.font,
+                habi$viewBtnX, habi$viewBtnY, habi$viewBtnW, habi$viewBtnH,
+                viewLabel, VoyageLedgerArt.ButtonStyle.PRIMARY, hasSelection, viewHov
         );
+        VoyageLedgerArt.drawChamferedButton(
+                guiGraphics, this.font,
+                habi$exportBtnX, habi$exportBtnY, habi$exportBtnW, habi$exportBtnH,
+                exportLabel, VoyageLedgerArt.ButtonStyle.SECONDARY, hasSelection, exportHov
+        );
+
+        // 3) Collapsible nearby 3D replay table live-sync strip docked beneath top nameplate
+        this.habi$nearbyTableBar.render(guiGraphics, this.font, screen, mouseX, mouseY);
+
+        // 4) Action dock tooltips (shown even in disabled state so players understand selection requirement)
+        if (viewHov) {
+            Component tip = hasSelection
+                    ? Component.translatableWithFallback(
+                            "screen.habitrain_core.replay_history.view_tip", "在 3D 沙盘场景中完整回放所选班次")
+                    : Component.translatableWithFallback(
+                            "screen.habitrain_lottery.records.action_disabled_tip", "请先在左侧选择一趟历史班次");
+            guiGraphics.renderTooltip(this.font, tip, mouseX, mouseY);
+        } else if (exportHov) {
+            Component tip = hasSelection
+                    ? Component.translatableWithFallback(
+                            "screen.habitrain_core.replay_history.export_tip", "将所选班次导出为视频文件")
+                    : Component.translatableWithFallback(
+                            "screen.habitrain_lottery.records.action_disabled_tip", "请先在左侧选择一趟历史班次");
+            guiGraphics.renderTooltip(this.font, tip, mouseX, mouseY);
+        }
     }
 
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
-    private void habi$clickDetailToggleButton(
+    private void habi$handleExtensionClicks(
             double mouseX,
             double mouseY,
             int button,
             CallbackInfoReturnable<Boolean> cir
     ) {
+        MatchRecordsScreen screen = habi$self();
         if (this.habi$nearbyTableBar.mouseClicked(
                 this,
                 this.minecraft,
                 this.font,
-                this.panelX,
-                this.usableWidth,
-                this.panelY,
+                screen,
                 mouseX,
                 mouseY,
                 button
@@ -256,13 +284,27 @@ public abstract class MatchRecordsScreenMixin extends Screen implements MatchRec
                 this.font,
                 this.selectedMatchId,
                 this.selectedRecord,
-                this.rightX,
-                this.rightW,
-                this.panelY,
+                screen,
                 mouseX,
                 mouseY
         )) {
             this.habi$toggleDetailMode();
+            cir.setReturnValue(true);
+            return;
+        }
+        if (habi$isInButton(mouseX, mouseY, habi$viewBtnX, habi$viewBtnY, habi$viewBtnW, habi$viewBtnH)) {
+            if (this.selectedMatchId != null) {
+                habi$playClick();
+                habi$openReplay(false);
+            }
+            cir.setReturnValue(true);
+            return;
+        }
+        if (habi$isInButton(mouseX, mouseY, habi$exportBtnX, habi$exportBtnY, habi$exportBtnW, habi$exportBtnH)) {
+            if (this.selectedMatchId != null) {
+                habi$playClick();
+                habi$openReplay(true);
+            }
             cir.setReturnValue(true);
         }
     }
@@ -276,15 +318,7 @@ public abstract class MatchRecordsScreenMixin extends Screen implements MatchRec
             double dragY,
             CallbackInfoReturnable<Boolean> cir
     ) {
-        if (this.habi$nearbyTableBar.mouseDragged(
-                this.font,
-                this.panelX,
-                this.usableWidth,
-                this.panelY,
-                mouseX,
-                mouseY,
-                button
-        )) {
+        if (this.habi$nearbyTableBar.mouseDragged(this.font, habi$self(), mouseX, mouseY, button)) {
             cir.setReturnValue(true);
         }
     }
@@ -296,15 +330,7 @@ public abstract class MatchRecordsScreenMixin extends Screen implements MatchRec
             int button,
             CallbackInfoReturnable<Boolean> cir
     ) {
-        if (this.habi$nearbyTableBar.mouseReleased(
-                this.font,
-                this.panelX,
-                this.usableWidth,
-                this.panelY,
-                mouseX,
-                mouseY,
-                button
-        )) {
+        if (this.habi$nearbyTableBar.mouseReleased(this.font, habi$self(), mouseX, mouseY, button)) {
             cir.setReturnValue(true);
         }
     }
@@ -317,11 +343,7 @@ public abstract class MatchRecordsScreenMixin extends Screen implements MatchRec
             CallbackInfoReturnable<Boolean> cir
     ) {
         if (keyCode == GLFW.GLFW_KEY_R) {
-            this.selectedMatchId = null;
-            this.selectedRecord = null;
             this.habi$recordUnavailable = false;
-            this.detailScrollOffset = this.listScrollOffset = 0;
-            this.rebuildDetailLines();
         } else if (this.selectedRecord != null && MatchRecordsDetailView.isToggleHotkey(keyCode)) {
             this.habi$toggleDetailMode();
             cir.setReturnValue(true);
@@ -332,9 +354,21 @@ public abstract class MatchRecordsScreenMixin extends Screen implements MatchRec
     private void habi$toggleDetailMode() {
         this.habi$showAllDetails = !this.habi$showAllDetails;
         this.detailScrollOffset = 0;
+        habi$self().resetDetailScroll();
+        habi$playClick();
+        this.rebuildDetailLines();
+    }
+
+    @Unique
+    private void habi$playClick() {
         if (this.minecraft != null) {
             this.minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
         }
-        this.rebuildDetailLines();
+    }
+
+    @Unique
+    private static boolean habi$isInButton(double mx, double my, int x, int y, int w, int h) {
+        return w > 0 && h > 0 && mx >= x && mx < x + w && my >= y && my < y + h;
     }
 }
+

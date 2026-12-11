@@ -3,6 +3,7 @@ package com.habitrain.lottery.grant;
 import com.habitrain.core.api.role.v2.RoleAssignmentProtectionApi;
 import com.habitrain.core.api.role.v2.RoleVisibilityApi;
 import com.habitrain.lottery.HabiLotteryMod;
+import com.habitrain.lottery.card.CardUseCooldowns;
 import com.habitrain.lottery.card.CardUseService;
 import com.habitrain.lottery.card.SelfSelectForces;
 import com.habitrain.lottery.daily.config.DailyTaskTracker;
@@ -291,6 +292,7 @@ public final class SelfSelectRoleHook {
                         && expected.equals(SelfSelectForces.canonicalize(actual));
                 if (matched) {
                     SelfSelectForces.remove(uid);
+                    CardUseCooldowns.markCardHonoredInMatch(uid);
                     ServerPlayer online = onlineLookup == null ? null : onlineLookup.apply(uid);
                     if (online != null) {
                         DailyTaskTracker.onCardUsed(online, CardUseService.SELF_SELECT_KEY);

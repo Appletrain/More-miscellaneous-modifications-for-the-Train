@@ -22,6 +22,11 @@ public final class MatchReplayTableBridge {
     private static @Nullable Method controlNearbyTableMethod;
     private static @Nullable Method openNearbyTableExportMethod;
     private static @Nullable Method openNearbyTablePreviewMethod;
+    private static volatile @Nullable NearbyTableState testOverrideState;
+
+    static void setTestOverrideState(@Nullable NearbyTableState state) {
+        testOverrideState = state;
+    }
 
     public record NearbyTableState(
             String roundId,
@@ -115,6 +120,10 @@ public final class MatchReplayTableBridge {
 
     @SuppressWarnings("unchecked")
     public static @Nullable NearbyTableState pollNearbyTable() {
+        NearbyTableState override = testOverrideState;
+        if (override != null) {
+            return override;
+        }
         ensureResolved();
         Method method = nearbyTableSnapshotMethod;
         if (method == null) return null;

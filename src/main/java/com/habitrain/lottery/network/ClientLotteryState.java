@@ -40,6 +40,7 @@ public final class ClientLotteryState {
     public static String cardUseMenuQuestKey = "";
     public static int cardUseRemainingUses;
     public static int cardUseRemainingSelfUses;
+    public static int cardUseCooldownMatches;
     public static Map<String, Integer> cardBalances = Map.of();
     public static int cardInventoryVersion;
     public static String cardUseCandidatesJson = "";
@@ -76,6 +77,7 @@ public final class ClientLotteryState {
         cardUseMenuQuestKey = "";
         cardUseRemainingUses = 0;
         cardUseRemainingSelfUses = 0;
+        cardUseCooldownMatches = 0;
         cardBalances = Map.of();
         cardInventoryVersion++;
         cardUseCandidatesJson = "";

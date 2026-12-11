@@ -5,6 +5,7 @@ import com.habitrain.lottery.api.player.ApiGuards;
 import com.habitrain.lottery.api.player.HabiSystemItemApi;
 import com.habitrain.lottery.api.skin.HabiSkinApi;
 import com.habitrain.lottery.backpack.ActiveCardForces;
+import com.habitrain.lottery.card.CardUseCooldowns;
 import com.habitrain.lottery.card.SelfSelectForces;
 import com.habitrain.lottery.grant.SelfSelectRoleHook;
 import com.habitrain.lottery.time.LotteryDayClock;
@@ -36,6 +37,7 @@ public final class TestRegistryResetExtension implements BeforeEachCallback, Aft
         LotteryDayClock.resetAll();
         ActiveCardForces.clear();
         SelfSelectForces.clear();
+        CardUseCooldowns.clear();
         SelfSelectRoleHook.clearPrePityForces();
     }
 }

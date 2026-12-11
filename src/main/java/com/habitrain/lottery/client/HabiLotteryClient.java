@@ -25,6 +25,7 @@ public final class HabiLotteryClient implements ClientModInitializer {
         SelfSelectAdminClient.register();
         DailyShopClient.register();
         com.habitrain.lottery.client.record.MatchRecordClient.register();
+        com.habitrain.lottery.client.record.MatchRecordsScreenshotSelfTest.initIfRequested();
         ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {
             private final ResourceLocation id = ResourceLocation.fromNamespaceAndPath("habitrain_lottery", "warehouse_art_cache");
 

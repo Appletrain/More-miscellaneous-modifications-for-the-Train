@@ -38,7 +38,8 @@ public final class CardActivationJournal {
     static UUID activate(UUID player, String kind, String roleId) {
         if (player == null || kind == null || !WorldLotteryPaths.ready()) return null;
         var store = PlayerLotteryStore.get();
-        if (store.isFlushDeferred() || store.isLoadFailed(player) || hasPending(player)) return null;
+        if (store.isFlushDeferred() || store.isLoadFailed(player) || hasPending(player)
+                || CardUseCooldowns.isOnCooldown(player)) return null;
         boolean self = CardUseService.SELF_SELECT_KEY.equals(kind);
         FactionCardType faction = self ? FactionCardType.NONE : FactionCardType.fromString(kind);
         if (!self && faction == FactionCardType.NONE) return null;

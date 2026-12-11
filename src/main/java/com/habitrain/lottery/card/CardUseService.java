@@ -18,6 +18,7 @@ import com.habitrain.core.api.role.v2.RoleKey;
 import com.habitrain.core.api.role.v2.RoleQuery;
 import com.habitrain.core.api.role.v2.definition.RoleCompatibilityProfile;
 import com.habitrain.lottery.network.CardUseMenuS2C;
+import com.habitrain.lottery.network.LotteryNetwork;
 import com.habitrain.lottery.storage.PlayerLotteryStore;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.backpack.BackpackManager;
@@ -110,10 +111,11 @@ public final class CardUseService {
             int factionRemaining = DailyFactionCardService.remaining(player);
             java.util.Map<String, Integer> balances = new java.util.LinkedHashMap<>(
                     PlayerCardAdminService.snapshotOnline(player).cards());
-            net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player,
+            LotteryNetwork.sendIfSupported(player,
                     new CardUseMenuS2C(questKey, factionRemaining, GSON.toJson(candidates),
                             GSON.toJson(balances),
-                            DailySelfSelectService.remaining(player.getUUID())));
+                            DailySelfSelectService.remaining(player.getUUID()),
+                            CardUseCooldowns.remainingMatches(player.getUUID())));
         } catch (Throwable t) {
             HabiLotteryMod.LOGGER.warn("Card menu request failed for {}", player.getUUID(), t);
         }
@@ -167,6 +169,11 @@ public final class CardUseService {
         if (SelfSelectForces.has(uuid) || ActiveCardForces.get(uuid) != null || isRoleForceQueued(uuid)
                 || CardActivationJournal.hasPending(uuid)) {
             player.sendSystemMessage(Component.translatable("message.habitrain_lottery.card.already_active"));
+            return false;
+        }
+        int cooldown = CardUseCooldowns.remainingMatches(uuid);
+        if (cooldown > 0) {
+            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.card.cooldown", cooldown));
             return false;
         }
         if (DailyFactionCardService.hasReachedLimit(player)) {
@@ -225,12 +232,18 @@ public final class CardUseService {
     /** Consume one independent self-select card only after validating the exact role. */
     private static void doSelfSelect(ServerPlayer player, String roleId) {
         UUID uuid = player.getUUID();
-        if (DailySelfSelectService.remaining(uuid) <= 0) {
-            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.self_select.daily_limit_reached"));
+        if (SelfSelectForces.has(uuid) || ActiveCardForces.get(uuid) != null || isRoleForceQueued(uuid)
+                || CardActivationJournal.hasPending(uuid)) {
+            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.self_select.already_active"));
             return;
         }
-        if (SelfSelectForces.has(uuid) || ActiveCardForces.get(uuid) != null || isRoleForceQueued(uuid)) {
-            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.self_select.already_active"));
+        int cooldown = CardUseCooldowns.remainingMatches(uuid);
+        if (cooldown > 0) {
+            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.self_select.cooldown", cooldown));
+            return;
+        }
+        if (DailySelfSelectService.remaining(uuid) <= 0) {
+            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.self_select.daily_limit_reached"));
             return;
         }
         ResourceLocation requestedRole = ResourceLocation.tryParse(roleId);
@@ -256,6 +269,7 @@ public final class CardUseService {
         if (uuid == null || roleId == null || SelfSelectForces.has(uuid)
                 || ActiveCardForces.get(uuid) != null || isRoleForceQueued(uuid)
                 || CardActivationJournal.hasPending(uuid)
+                || CardUseCooldowns.isOnCooldown(uuid)
                 || SelfSelectForces.isRoleTaken(roleId)
                 || !SelfSelectRoleConfigService.isAllowed(roleId)
                 || DailySelfSelectService.remaining(uuid) <= 0) return false;

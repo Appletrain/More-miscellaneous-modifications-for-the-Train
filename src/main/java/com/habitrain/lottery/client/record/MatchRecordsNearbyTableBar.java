@@ -1,5 +1,8 @@
 package com.habitrain.lottery.client.record;
 
+import io.wifi.starrailexpress.client.gui.SleeperModalChrome;
+import net.exmo.sre.record.client.MatchRecordsScreen;
+import net.exmo.sre.record.client.VoyageLedgerArt;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -15,113 +18,138 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Star-Night Express Art Deco live-sync banner rendered at the top of {@code MatchRecordsScreen}
- * whenever the player stands within 16 blocks of an active lobby replay table.
+ * Collapsible Star-Night Express live-sync strip seamlessly docked directly beneath
+ * {@link MatchRecordsScreen}'s top nameplate header whenever the player stands within 16 blocks
+ * of an active lobby 3D replay table.
  *
- * <p>Allows direct remote control of the nearby table's progress (via interactive brass scrub rail),
- * play/pause, linear speed ({@code 0.5x/1x/2x/4x}), follow-player cycling, ending the table session,
- * opening the full synced 3D preview screen, or jumping directly to {@code ReplayExportScreen}.</p>
+ * <p>Automatically pushes down the left and right ledger columns instead of floating above the
+ * shell and colliding with lobby HUD text.</p>
  */
 public final class MatchRecordsNearbyTableBar {
-    // Star-Night Express palette (mirrors ReplayPalette / RailArt)
-    private static final int NIGHT_TOP = 0xF2111A33;
-    private static final int NIGHT_BOTTOM = 0xF5060B18;
-    private static final int BRASS = 0xFFD0A658;
-    private static final int BRASS_DIM = 0xFF8A6A35;
-    private static final int BRASS_LIGHT = 0xFFF4D894;
-    private static final int CHAMPAGNE = 0xFFFFF4DA;
-    private static final int LAMP = 0xFFFFB55E;
-    private static final int RUBY = 0xFFFF5A64;
-    private static final int TEAL = 0xFF6DCEC0;
-    private static final int TEXT = 0xFFEEE8DA;
-    private static final int TEXT_MUTED = 0xFF9EA7BE;
-
-    private static final int BAR_HEIGHT = 24;
+    private static final int EXPANDED_HEIGHT = 24;
+    private static final int COLLAPSED_HEIGHT = 15;
     private static final int RAIL_H = 3;
-    private static final int BTN_H = 14;
+    private static final int BTN_H = 13;
     private static final int BTN_GAP = 3;
 
-    private boolean scrubbing;
+    private boolean collapsed = false;
+    private boolean scrubbing = false;
     private long lastSeekSendMs;
     private double previewScrubFraction = -1.0;
 
-    private record PillButton(String id, int x, int y, int w, int h, Component label, Component tooltip, boolean accent) {
+    private record PillButton(
+            String id,
+            int x,
+            int y,
+            int w,
+            int h,
+            String label,
+            Component tooltip,
+            VoyageLedgerArt.ButtonStyle style
+    ) {
         boolean contains(double mx, double my) {
             return mx >= x && mx < x + w && my >= y && my < y + h;
         }
     }
 
-    private record Layout(int x, int y, int w, int h, int railX, int railY, int railW,
-                          List<PillButton> buttons, int infoMaxX) {}
+    private record Layout(
+            int x,
+            int y,
+            int w,
+            int h,
+            int railX,
+            int railY,
+            int railW,
+            List<PillButton> buttons,
+            int infoMaxX,
+            boolean collapsed
+    ) {
+    }
 
-    public void render(GuiGraphics g, Font font, int panelX, int usableWidth, int panelY, int mouseX, int mouseY) {
+    public int desiredSlotHeight() {
         MatchReplayTableBridge.NearbyTableState state = MatchReplayTableBridge.pollNearbyTable();
         if (state == null) {
             scrubbing = false;
             previewScrubFraction = -1.0;
+            return 0;
+        }
+        return collapsed ? COLLAPSED_HEIGHT : EXPANDED_HEIGHT;
+    }
+
+    public void render(GuiGraphics g, Font font, MatchRecordsScreen screen, int mouseX, int mouseY) {
+        MatchReplayTableBridge.NearbyTableState state = MatchReplayTableBridge.pollNearbyTable();
+        if (state == null || screen == null) {
+            scrubbing = false;
+            previewScrubFraction = -1.0;
             return;
         }
-        Layout layout = computeLayout(font, state, panelX, usableWidth, panelY);
+        Layout layout = computeLayout(font, state, screen);
         int bx = layout.x();
         int by = layout.y();
         int bw = layout.w();
         int bh = layout.h();
 
-        // Art Deco midnight plate + brass outline + corner chamfers
-        g.fillGradient(bx, by, bx + bw, by + bh, NIGHT_TOP, NIGHT_BOTTOM);
-        g.renderOutline(bx, by, bw, bh, BRASS);
-        g.fill(bx + 1, by + 1, bx + bw - 1, by + 2, 0x33F4D894);
-        drawCornerPixel(g, bx + 1, by + 1, 1, 1);
-        drawCornerPixel(g, bx + bw - 2, by + 1, -1, 1);
-        drawCornerPixel(g, bx + 1, by + bh - 2, 1, -1);
-        drawCornerPixel(g, bx + bw - 2, by + bh - 2, -1, -1);
+        // Seamlessly docked chamfered brass live-sync telemetry strip under the main header
+        double pulse = SleeperModalChrome.isLowMotion()
+                ? 0.88
+                : (0.65 + 0.35 * Math.sin(Util.getMillis() / 340.0));
+        int dotBase = state.preparing()
+                ? VoyageLedgerArt.INK_NEUTRAL
+                : (state.paused() || state.finishedHold() ? VoyageLedgerArt.BRASS_HI : VoyageLedgerArt.INK_INNOCENT);
+        int dotColor = withAlpha(dotBase, state.paused() ? 0.88 : pulse);
 
-        // Pulsing status lamp + connected label
-        double pulse = 0.65 + 0.35 * Math.sin(Util.getMillis() / 320.0);
-        int dotBase = state.preparing() ? LAMP : (state.paused() || state.finishedHold() ? BRASS_LIGHT : TEAL);
-        int dotColor = withAlpha(dotBase, state.paused() ? 0.85 : pulse);
-        int topRowMidY = by + 9;
-        g.fill(bx + 6, topRowMidY - 2, bx + 11, topRowMidY + 3, dotColor);
+        VoyageLedgerArt.Batch geo = VoyageLedgerArt.Batch.begin(g);
+        geo.chamferOctagonV(bx, by, bw, bh, 2.4f, 0xF00F1932, 0xF6080E1E);
+        geo.rectH(bx + 2.5f, by + 1.0f, bx + bw * 0.32f, by + bh - 1.0f,
+                withAlpha(dotBase, 0.13), 0x00080E1E);
+        geo.leftSpine(bx + 0.8f, by + 0.8f, 2.4f, bh - 1.6f, 1.4f,
+                withAlpha(dotBase, 0.92), withAlpha(dotBase, 0.62));
+        geo.chamferOutline(bx, by, bw, bh, 2.4f, 0.75f, 0x608A6A35, 0x748A6A35, 0x508A6A35);
 
-        String titleText = buildStatusLine(state);
-        int textX = bx + 15;
-        int availW = Math.max(24, layout.infoMaxX() - textX - 4);
-        g.drawString(font, font.plainSubstrByWidth(titleText, availW), textX, by + 5, CHAMPAGNE, false);
+        // Status indicator gem (static when F6 low motion is active)
+        float gemCy = layout.collapsed() ? (by + bh * 0.5f - 0.5f) : (by + 9.0f);
+        geo.diamond(bx + 9.2f, gemCy, 3.3f, 3.3f, withAlpha(dotBase, 0.28));
+        geo.diamond(bx + 9.2f, gemCy, 2.0f, 2.0f, dotColor);
 
-        // Render Art Deco action pills
+        // Bottom timeline rail (interactive 3px rail when expanded, subtle 1.5px hairline when collapsed)
+        int rx = layout.railX();
+        int ry = layout.railY();
+        int rw = layout.railW();
+        double fraction = (scrubbing && previewScrubFraction >= 0.0) ? previewScrubFraction : state.progress();
+        float rh = layout.collapsed() ? 1.5f : RAIL_H;
+        geo.rect(rx, ry, rx + rw, ry + rh, 0xCC050914);
+        float fillW = (float) (rw * Math.clamp(fraction, 0.0, 1.0));
+        if (fillW > 0.5f) {
+            geo.rectH(rx, ry, rx + fillW, ry + rh,
+                    state.paused() ? VoyageLedgerArt.BRASS_DIM : VoyageLedgerArt.BRASS,
+                    state.paused() ? VoyageLedgerArt.BRASS : VoyageLedgerArt.BRASS_HI);
+        }
+        if (!layout.collapsed()) {
+            float knobX = rx + Math.clamp(fillW, 1.0f, Math.max(1.0f, rw - 1.0f));
+            geo.rect(knobX - 1.2f, ry - 1.0f, knobX + 1.4f, ry + rh + 1.0f, VoyageLedgerArt.TEXT_CHAMPAGNE);
+        }
+        geo.end();
+
+        String titleText = buildStatusLine(state, screen.isCompactLayout());
+        int textX = bx + 16;
+        int availW = Math.max(28, layout.infoMaxX() - textX - 5);
+        int textY = layout.collapsed() ? (by + (bh - 9) / 2) : (by + 5);
+        g.drawString(font, VoyageLedgerArt.truncate(font, titleText, availW), textX, textY,
+                VoyageLedgerArt.TEXT_CHAMPAGNE, false);
+
         Component hoveredTooltip = null;
         for (PillButton btn : layout.buttons()) {
             boolean hovered = !scrubbing && btn.contains(mouseX, mouseY);
-            int border = hovered ? BRASS_LIGHT : (btn.accent() ? RUBY : BRASS_DIM);
-            int topBg = btn.accent()
-                    ? (hovered ? 0xFF5A1D26 : 0xFF3E141C)
-                    : (hovered ? 0xFF283A63 : 0xFF15203C);
-            int botBg = btn.accent()
-                    ? (hovered ? 0xFF3A1018 : 0xFF260B10)
-                    : (hovered ? 0xFF182545 : 0xFF0C1326);
-            g.fill(btn.x(), btn.y(), btn.x() + btn.w(), btn.y() + btn.h(), border);
-            g.fillGradient(btn.x() + 1, btn.y() + 1, btn.x() + btn.w() - 1, btn.y() + btn.h() - 1, topBg, botBg);
-            int textColor = hovered ? CHAMPAGNE : (btn.accent() ? 0xFFFFB8BC : TEXT);
-            g.drawCenteredString(font, btn.label(), btn.x() + btn.w() / 2, btn.y() + (btn.h() - font.lineHeight) / 2, textColor);
+            VoyageLedgerArt.drawChamferedButton(
+                    g, font, btn.x(), btn.y(), btn.w(), btn.h(),
+                    btn.label(), btn.style(), true, hovered
+            );
             if (hovered) {
                 hoveredTooltip = btn.tooltip();
             }
         }
 
-        // Interactive brass timeline scrub rail along bottom edge
-        int rx = layout.railX();
-        int ry = layout.railY();
-        int rw = layout.railW();
-        double fraction = scrubbing && previewScrubFraction >= 0.0 ? previewScrubFraction : state.progress();
-        g.fill(rx, ry, rx + rw, ry + RAIL_H, 0xFF0A1022);
-        int fillW = (int) Math.round(rw * Math.clamp(fraction, 0.0, 1.0));
-        if (fillW > 0) {
-            g.fill(rx, ry, rx + fillW, ry + RAIL_H, state.paused() ? BRASS : BRASS_LIGHT);
-        }
-        int knobX = rx + Math.clamp(fillW, 1, Math.max(1, rw - 1));
-        g.fill(knobX - 1, ry - 1, knobX + 2, ry + RAIL_H + 1, CHAMPAGNE);
-
-        boolean railHovered = isOnRail(layout, mouseX, mouseY);
+        boolean railHovered = !layout.collapsed() && isOnRail(layout, mouseX, mouseY);
         if (hoveredTooltip == null && (scrubbing || railHovered) && state.durationTicks() > 0) {
             double hoverFrac = Math.clamp((mouseX - rx) / (double) Math.max(1, rw), 0.0, 1.0);
             double targetTick = hoverFrac * state.durationTicks();
@@ -129,7 +157,8 @@ public final class MatchRecordsNearbyTableBar {
                     "screen.habitrain_lottery.records.nearby_table.seek_tip",
                     "拖动或点击同步定位回放桌进度：%1$s / %2$s",
                     formatClock(targetTick), formatClock(state.durationTicks()));
-        } else if (hoveredTooltip == null && mouseX >= bx && mouseX < layout.infoMaxX() && mouseY >= by && mouseY < ry) {
+        } else if (hoveredTooltip == null && mouseX >= bx && mouseX < Math.min(layout.infoMaxX(), bx + 84)
+                && mouseY >= by && mouseY < by + (layout.collapsed() ? bh : 15)) {
             hoveredTooltip = Component.translatableWithFallback(
                     "screen.habitrain_lottery.records.nearby_table.banner_tip",
                     "已自动连接 16 格内的大厅回放桌（距离 %1$s 格），可直接在此同步控制或直达导出",
@@ -137,22 +166,30 @@ public final class MatchRecordsNearbyTableBar {
         }
 
         if (hoveredTooltip != null) {
-            g.renderTooltip(font, hoveredTooltip, mouseX, mouseY);
+            g.renderTooltip(font, font.split(hoveredTooltip, 210), mouseX, mouseY);
         }
     }
 
-    public boolean mouseClicked(Screen screen, @Nullable Minecraft mc, Font font,
-                                int panelX, int usableWidth, int panelY,
-                                double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(
+            Screen screen,
+            @Nullable Minecraft mc,
+            Font font,
+            MatchRecordsScreen ledgerScreen,
+            double mouseX,
+            double mouseY,
+            int button
+    ) {
         MatchReplayTableBridge.NearbyTableState state = MatchReplayTableBridge.pollNearbyTable();
-        if (state == null) return false;
-        Layout layout = computeLayout(font, state, panelX, usableWidth, panelY);
+        if (state == null || ledgerScreen == null) {
+            return false;
+        }
+        Layout layout = computeLayout(font, state, ledgerScreen);
         if (mouseX < layout.x() || mouseX >= layout.x() + layout.w()
                 || mouseY < layout.y() || mouseY >= layout.y() + layout.h()) {
             return false;
         }
 
-        if (button == 0 && isOnRail(layout, mouseX, mouseY) && state.durationTicks() > 0) {
+        if (!layout.collapsed() && button == 0 && isOnRail(layout, mouseX, mouseY) && state.durationTicks() > 0) {
             scrubbing = true;
             sendScrub(layout, state, mouseX, true);
             playClick(mc);
@@ -160,33 +197,69 @@ public final class MatchRecordsNearbyTableBar {
         }
 
         for (PillButton btn : layout.buttons()) {
-            if (!btn.contains(mouseX, mouseY)) continue;
-            if (button != 0 && !(button == 1 && "follow".equals(btn.id()))) continue;
-            boolean handled = handleButton(screen, mc, state, btn.id(), button);
-            if (handled) playClick(mc);
+            if (!btn.contains(mouseX, mouseY)) {
+                continue;
+            }
+            if ("fold".equals(btn.id()) && button == 0) {
+                collapsed = !collapsed;
+                scrubbing = false;
+                ledgerScreen.setTopBannerSlotHeight(desiredSlotHeight());
+                playClick(mc);
+                return true;
+            }
+            if (button != 0 && !(button == 1 && "follow".equals(btn.id()))) {
+                continue;
+            }
+            boolean handled = handleButton(screen, mc, btn.id(), button);
+            if (handled) {
+                playClick(mc);
+            }
             return handled;
+        }
+
+        if (layout.collapsed() && button == 0) {
+            collapsed = false;
+            ledgerScreen.setTopBannerSlotHeight(desiredSlotHeight());
+            playClick(mc);
+            return true;
         }
         return true;
     }
 
-    public boolean mouseDragged(Font font, int panelX, int usableWidth, int panelY, double mouseX, double mouseY, int button) {
-        if (!scrubbing || button != 0) return false;
+    public boolean mouseDragged(
+            Font font,
+            MatchRecordsScreen ledgerScreen,
+            double mouseX,
+            double mouseY,
+            int button
+    ) {
+        if (!scrubbing || button != 0 || ledgerScreen == null) {
+            return false;
+        }
         MatchReplayTableBridge.NearbyTableState state = MatchReplayTableBridge.pollNearbyTable();
         if (state == null || state.durationTicks() <= 0) {
             scrubbing = false;
             previewScrubFraction = -1.0;
             return false;
         }
-        Layout layout = computeLayout(font, state, panelX, usableWidth, panelY);
+        Layout layout = computeLayout(font, state, ledgerScreen);
         sendScrub(layout, state, mouseX, false);
         return true;
     }
 
-    public boolean mouseReleased(Font font, int panelX, int usableWidth, int panelY, double mouseX, double mouseY, int button) {
-        if (!scrubbing) return false;
+    public boolean mouseReleased(
+            Font font,
+            MatchRecordsScreen ledgerScreen,
+            double mouseX,
+            double mouseY,
+            int button
+    ) {
+        if (!scrubbing) {
+            return false;
+        }
         MatchReplayTableBridge.NearbyTableState state = MatchReplayTableBridge.pollNearbyTable();
-        if (state != null && state.durationTicks() > 0) {
-            Layout layout = computeLayout(font, state, panelX, usableWidth, panelY);
+        if (state != null && state.durationTicks() > 0 && ledgerScreen != null) {
+            Layout layout = computeLayout(font, state, ledgerScreen);
             sendScrub(layout, state, mouseX, true);
         }
         scrubbing = false;
@@ -204,8 +277,7 @@ public final class MatchRecordsNearbyTableBar {
         }
     }
 
-    private boolean handleButton(Screen screen, @Nullable Minecraft mc, MatchReplayTableBridge.NearbyTableState state,
-                                 String id, int mouseButton) {
+    private boolean handleButton(Screen screen, @Nullable Minecraft mc, String id, int mouseButton) {
         return switch (id) {
             case "play_pause" -> MatchReplayTableBridge.control("toggle_pause", 0.0, null, false);
             case "speed" -> MatchReplayTableBridge.control("cycle_speed", 0.0, null, false);
@@ -236,24 +308,51 @@ public final class MatchRecordsNearbyTableBar {
         };
     }
 
-    private Layout computeLayout(Font font, MatchReplayTableBridge.NearbyTableState state,
-                                 int panelX, int usableWidth, int panelY) {
-        int bw = Math.max(240, usableWidth);
-        int bx = panelX;
-        int by = Math.max(19, panelY - BAR_HEIGHT - 3);
-        int bh = Math.min(BAR_HEIGHT, Math.max(20, panelY - by - 2));
+    private Layout computeLayout(
+            Font font,
+            MatchReplayTableBridge.NearbyTableState state,
+            MatchRecordsScreen screen
+    ) {
+        int bx = screen.getTopBannerSlotX();
+        int by = screen.getTopBannerSlotY();
+        int bw = screen.getTopBannerSlotW();
+        int bh = collapsed ? COLLAPSED_HEIGHT : EXPANDED_HEIGHT;
 
-        List<PillSpec> specs = new ArrayList<>();
+        List<PillButton> buttons = new ArrayList<>();
+        int cursorRight = bx + bw - 5;
+
+        if (collapsed) {
+            String expandLabel = Component.translatableWithFallback(
+                    "screen.habitrain_lottery.records.nearby_table.expand", "展开 ▾").getString();
+            int fw = font.width(expandLabel) + 10;
+            int fy = by + (bh - 11) / 2;
+            buttons.add(new PillButton(
+                    "fold",
+                    cursorRight - fw,
+                    fy,
+                    fw,
+                    11,
+                    expandLabel,
+                    Component.translatableWithFallback(
+                            "screen.habitrain_lottery.records.nearby_table.expand_tip",
+                            "展开实时桌台同步控制带"),
+                    VoyageLedgerArt.ButtonStyle.ICON
+            ));
+            cursorRight -= fw + BTN_GAP;
+            return new Layout(bx, by, bw, bh, bx + 6, by + bh - 2, Math.max(20, bw - 12), buttons, cursorRight, true);
+        }
+
+        List<PillSpec> specs = new ArrayList<>(7);
         specs.add(new PillSpec("play_pause",
-                Component.literal(state.paused() || state.finishedHold() ? "▶" : "⏸"),
+                state.paused() || state.finishedHold() ? "▶" : "⏸",
                 Component.translatableWithFallback("screen.habitrain_lottery.records.nearby_table.play_pause_tip",
                         state.paused() ? "继续桌面回放" : "暂停桌面回放"),
-                false));
+                VoyageLedgerArt.ButtonStyle.SECONDARY));
         specs.add(new PillSpec("speed",
-                Component.literal(formatSpeed(state.speed())),
+                formatSpeed(state.speed()),
                 Component.translatableWithFallback("screen.habitrain_lottery.records.nearby_table.speed_tip",
                         "切换回放桌倍速（0.5x / 1x / 2x / 4x）"),
-                false));
+                VoyageLedgerArt.ButtonStyle.SECONDARY));
 
         String followText = state.hasFollowPlayer()
                 ? Component.translatableWithFallback("screen.habitrain_lottery.records.nearby_table.follow_short",
@@ -261,52 +360,60 @@ public final class MatchRecordsNearbyTableBar {
                 : Component.translatableWithFallback("screen.habitrain_lottery.records.nearby_table.global_short",
                         "全局").getString();
         specs.add(new PillSpec("follow",
-                Component.literal(followText),
+                followText,
                 Component.translatableWithFallback("screen.habitrain_lottery.records.nearby_table.follow_tip",
                         "左键切换下一位跟随玩家 · 右键恢复全局沙盘"),
-                false));
+                VoyageLedgerArt.ButtonStyle.SECONDARY));
         specs.add(new PillSpec("preview",
-                Component.translatableWithFallback("screen.habitrain_lottery.records.nearby_table.sync_screen", "大屏同步"),
+                Component.translatableWithFallback("screen.habitrain_lottery.records.nearby_table.sync_screen", "大屏同步").getString(),
                 Component.translatableWithFallback("screen.habitrain_lottery.records.nearby_table.sync_screen_tip",
                         "在背包 3D 回放大屏直接同步预览并精调该桌面会话"),
-                false));
+                VoyageLedgerArt.ButtonStyle.SECONDARY));
         specs.add(new PillSpec("export",
-                Component.translatableWithFallback("screen.habitrain_lottery.records.nearby_table.export", "导出视频"),
+                Component.translatableWithFallback("screen.habitrain_lottery.records.nearby_table.export", "导出视频").getString(),
                 Component.translatableWithFallback("screen.habitrain_lottery.records.nearby_table.export_tip",
                         "一键将当前大厅回放桌对局直达视频导出界面"),
-                false));
+                VoyageLedgerArt.ButtonStyle.SECONDARY));
         specs.add(new PillSpec("end",
-                Component.translatableWithFallback("screen.habitrain_lottery.records.nearby_table.end", "⏹结束"),
+                Component.translatableWithFallback("screen.habitrain_lottery.records.nearby_table.end", "⏹结束").getString(),
                 Component.translatableWithFallback("screen.habitrain_lottery.records.nearby_table.end_tip",
                         "结束附近回放桌本次播放并恢复待机雕塑"),
-                true));
+                VoyageLedgerArt.ButtonStyle.DANGER));
+        specs.add(new PillSpec("fold",
+                "▴",
+                Component.translatableWithFallback("screen.habitrain_lottery.records.nearby_table.collapse_tip",
+                        "收起实时桌台同步带为精简状态条"),
+                VoyageLedgerArt.ButtonStyle.ICON));
 
         int btnY = by + 3;
-        int cursorRight = bx + bw - 5;
-        List<PillButton> buttons = new ArrayList<>(specs.size());
         for (int i = specs.size() - 1; i >= 0; i--) {
             PillSpec spec = specs.get(i);
-            int pw = Math.max(18, font.width(spec.label()) + 8);
+            int pw = Math.max(16, font.width(spec.label()) + 8);
             int px = cursorRight - pw;
-            if (px < bx + 92 && buttons.size() >= 3) break;
-            buttons.add(new PillButton(spec.id(), px, btnY, pw, BTN_H, spec.label(), spec.tooltip(), spec.accent()));
+            if (px < bx + 96 && buttons.size() >= 4) {
+                break;
+            }
+            buttons.add(new PillButton(spec.id(), px, btnY, pw, BTN_H, spec.label(), spec.tooltip(), spec.style()));
             cursorRight = px - BTN_GAP;
         }
         int railX = bx + 6;
         int railW = Math.max(20, bw - 12);
         int railY = by + bh - RAIL_H - 2;
-        return new Layout(bx, by, bw, bh, railX, railY, railW, buttons, cursorRight);
+        return new Layout(bx, by, bw, bh, railX, railY, railW, buttons, cursorRight, false);
     }
 
-    private record PillSpec(String id, Component label, Component tooltip, boolean accent) {}
+    private record PillSpec(String id, String label, Component tooltip, VoyageLedgerArt.ButtonStyle style) {
+    }
 
     private static boolean isOnRail(Layout layout, double mx, double my) {
         return mx >= layout.railX() - 2 && mx <= layout.railX() + layout.railW() + 2
                 && my >= layout.railY() - 3 && my <= layout.y() + layout.h();
     }
 
-    private static String buildStatusLine(MatchReplayTableBridge.NearbyTableState state) {
-        String map = state.mapName().isEmpty() ? state.roundId().substring(0, Math.min(8, state.roundId().length())) : state.mapName();
+    private static String buildStatusLine(MatchReplayTableBridge.NearbyTableState state, boolean compact) {
+        String map = state.mapName().isEmpty()
+                ? state.roundId().substring(0, Math.min(8, state.roundId().length()))
+                : state.mapName();
         String clock = state.durationTicks() > 0
                 ? formatClock(state.currentTick()) + "/" + formatClock(state.durationTicks())
                 : "--:--";
@@ -317,8 +424,11 @@ public final class MatchRecordsNearbyTableBar {
                 : state.paused()
                 ? Component.translatableWithFallback("screen.habitrain_lottery.records.nearby_table.paused", "暂停").getString()
                 : "";
-        String prefix = Component.translatableWithFallback(
-                "screen.habitrain_lottery.records.nearby_table.connected", "已连接附近大厅回放桌").getString();
+        String prefix = compact
+                ? Component.translatableWithFallback(
+                        "screen.habitrain_lottery.records.nearby_table.connected_short", "实时桌台同步").getString()
+                : Component.translatableWithFallback(
+                        "screen.habitrain_lottery.records.nearby_table.connected", "已连接附近大厅回放桌").getString();
         return stateTag.isEmpty()
                 ? prefix + " · " + map + " " + clock
                 : prefix + " · " + map + " " + clock + " [" + stateTag + "]";
@@ -337,14 +447,10 @@ public final class MatchRecordsNearbyTableBar {
     }
 
     private static String truncateName(String name, int maxChars) {
-        if (name == null || name.isEmpty()) return "?";
+        if (name == null || name.isEmpty()) {
+            return "?";
+        }
         return name.length() <= maxChars ? name : name.substring(0, Math.max(1, maxChars - 1)) + "…";
-    }
-
-    private static void drawCornerPixel(GuiGraphics g, int x, int y, int dx, int dy) {
-        g.fill(x, y, x + 1, y + 1, BRASS_LIGHT);
-        g.fill(x + dx, y, x + dx + 1, y + 1, BRASS_DIM);
-        g.fill(x, y + dy, x + 1, y + dy + 1, BRASS_DIM);
     }
 
     private static int withAlpha(int rgb, double alpha) {
@@ -358,3 +464,4 @@ public final class MatchRecordsNearbyTableBar {
         }
     }
 }
+

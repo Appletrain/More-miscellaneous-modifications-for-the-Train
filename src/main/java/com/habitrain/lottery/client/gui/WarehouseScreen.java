@@ -108,7 +108,7 @@ public final class WarehouseScreen extends Screen {
     private long cardRequestAt;
     private int cardAttempts;
     private final List<WarehouseEntry> incoming = new ArrayList<>();
-    private boolean loading, known, cardsKnown, refreshAfterReturn;
+    private boolean loading, known, cardsKnown, refreshAfterReturn, wasInGame;
     private String error = "", notice = "", waitingCard = "";
     private long waitingSince, submitAt = -1, pendingSince = -1;
     private String submitKey = "", submitMode = "", submitRole = "";
@@ -410,6 +410,10 @@ public final class WarehouseScreen extends Screen {
         if (waitingCard.isEmpty() || !waitingCard.equals(payload.questKey()) || CardGuiGameState.gameActiveOrStarting()) return;
         waitingCard = "";
         if ("self_select".equals(payload.questKey())) {
+            if (payload.cooldownMatches() > 0) {
+                notice = "";
+                return;
+            }
             try {
                 List<WarehouseRole> parsed = GSON.fromJson(payload.candidatesJson(), ROLE_LIST_TYPE.getType());
                 roles = parsed == null ? List.of() : parsed.stream().filter(r -> r != null && r.id != null && !r.id.isBlank()).toList();
@@ -424,7 +428,9 @@ public final class WarehouseScreen extends Screen {
     private boolean canUse(WarehouseEntry e) {
         if (!cardsKnown || CardGuiGameState.gameActiveOrStarting() || busy() || !error.isEmpty() || loading
                 || ClientLotteryState.cardBalances.getOrDefault(e.id(), 0) <= 0) return false;
-        return "limit_break".equals(e.id()) || ("self_select".equals(e.id())
+        if ("limit_break".equals(e.id())) return true;
+        if (ClientLotteryState.cardUseCooldownMatches > 0) return false;
+        return ("self_select".equals(e.id())
                 ? ClientLotteryState.cardUseRemainingSelfUses : ClientLotteryState.cardUseRemainingUses) > 0;
     }
 
@@ -507,6 +513,7 @@ public final class WarehouseScreen extends Screen {
             } else prepareSubmit(e.id(), "limit_break".equals(e.id()) ? "bonus" : "direct", "");
         } else if ("role".equals(e.kind())) {
             if (detail.role.taken || !cardsKnown || CardGuiGameState.gameActiveOrStarting()
+                    || ClientLotteryState.cardUseCooldownMatches > 0
                     || ClientLotteryState.cardBalances.getOrDefault("self_select", 0) <= 0
                     || ClientLotteryState.cardUseRemainingSelfUses <= 0) return;
             prepareSubmit("self_select", "self", detail.role.id);
@@ -529,6 +536,10 @@ public final class WarehouseScreen extends Screen {
             if (page == Page.ROLES) switchPage(Page.WAREHOUSE);
             notice = "lobby_only";
         }
+        if (wasInGame && !inGame && !busy() && ClientPlayNetworking.canSend(CardUseRequestC2S.TYPE)) {
+            cardsKnown = false; cardAttempts = 0; requestCards();
+        }
+        wasInGame = inGame;
         if (ClientLotteryState.cardInventoryVersion != cardEpoch) {
             cardEpoch = ClientLotteryState.cardInventoryVersion; cardsKnown = true;
             if (pendingSince >= 0) {
@@ -597,6 +608,7 @@ public final class WarehouseScreen extends Screen {
             } else if (e.kind().equals("role")) {
                 detailAction.setMessage(text(busy() ? "pending" : "confirm_role"));
                 detailAction.active = !busy() && !detail.role.taken && cardsKnown && !CardGuiGameState.gameActiveOrStarting()
+                        && ClientLotteryState.cardUseCooldownMatches <= 0
                         && ClientLotteryState.cardBalances.getOrDefault("self_select", 0) > 0 && ClientLotteryState.cardUseRemainingSelfUses > 0;
             } else {
                 boolean crate = isCrate(e);
@@ -737,8 +749,14 @@ public final class WarehouseScreen extends Screen {
             chips.add(new Chip(text("chip.self_select", Math.max(0, ClientLotteryState.cardBalances.getOrDefault("self_select", 0))).getString(),
                     WarehouseTheme.ACCENT_SELF_SELECT, ItemStack.EMPTY, null));
         }
-        if (cardsKnown) chips.add(new Chip(text("chip.quota", Math.max(0, ClientLotteryState.cardUseRemainingUses),
-                Math.max(0, ClientLotteryState.cardUseRemainingSelfUses)).getString(), WarehouseTheme.TEAL, ItemStack.EMPTY, null));
+        if (cardsKnown) {
+            chips.add(new Chip(text("chip.quota", Math.max(0, ClientLotteryState.cardUseRemainingUses),
+                    Math.max(0, ClientLotteryState.cardUseRemainingSelfUses)).getString(), WarehouseTheme.TEAL, ItemStack.EMPTY, null));
+            if (ClientLotteryState.cardUseCooldownMatches > 0) {
+                chips.add(new Chip(text("chip.cooldown", ClientLotteryState.cardUseCooldownMatches).getString(),
+                        WarehouseTheme.DANGER, ItemStack.EMPTY, null));
+            }
+        }
         float gap = 6, total;
         while (true) {
             total = -gap;
@@ -1148,14 +1166,20 @@ public final class WarehouseScreen extends Screen {
     private Component detailState() {
         WarehouseEntry e = detail.entry;
         if (e.kind().equals("card")) {
-            return text(!cardsKnown ? "card_sync" : CardGuiGameState.gameActiveOrStarting() ? "lobby_only"
-                    : e.count() <= 0 ? "not_owned" : !canUse(e) && !busy() ? "no_uses" : "cost_one");
+            boolean cooldown = !"limit_break".equals(e.id()) && ClientLotteryState.cardUseCooldownMatches > 0;
+            return !cardsKnown ? text("card_sync")
+                    : CardGuiGameState.gameActiveOrStarting() ? text("lobby_only")
+                    : e.count() <= 0 ? text("not_owned")
+                    : cooldown && !busy() ? text("card_cooldown", ClientLotteryState.cardUseCooldownMatches)
+                    : !canUse(e) && !busy() ? text("no_uses") : text("cost_one");
         }
         if (e.kind().equals("role")) {
             if (detail.role != null && detail.role.taken) return null;
-            return text(!cardsKnown ? "card_sync" : CardGuiGameState.gameActiveOrStarting() ? "lobby_only"
-                    : ClientLotteryState.cardBalances.getOrDefault("self_select", 0) <= 0 ? "not_owned"
-                    : ClientLotteryState.cardUseRemainingSelfUses <= 0 && !busy() ? "no_uses" : "cost_one");
+            return !cardsKnown ? text("card_sync")
+                    : CardGuiGameState.gameActiveOrStarting() ? text("lobby_only")
+                    : ClientLotteryState.cardBalances.getOrDefault("self_select", 0) <= 0 ? text("not_owned")
+                    : ClientLotteryState.cardUseCooldownMatches > 0 && !busy() ? text("card_cooldown", ClientLotteryState.cardUseCooldownMatches)
+                    : ClientLotteryState.cardUseRemainingSelfUses <= 0 && !busy() ? text("no_uses") : text("cost_one");
         }
         if (e.equipped()) return text("equipped");
         if (isCrate(e) && e.count() <= 0) return text("caption_spent");
@@ -1459,11 +1483,18 @@ public final class WarehouseScreen extends Screen {
             };
         }
 
-        /** 左上角状态角标：只标出「现在能做点什么」的卡片，其余保持干净。 */
+        /** 左上角状态角标：只标出「现在能做点什么」或冷却中的卡片，其余保持干净。 */
         String tag() {
             if (role != null) return role.taken ? text("tag.taken").getString() : null;
             if (entry.equipped()) return text("tag.equipped").getString();
-            if (entry.kind().equals("card") && canUse(entry)) return text("tag.usable").getString();
+            if (entry.kind().equals("card")) {
+                if (canUse(entry)) return text("tag.usable").getString();
+                if (cardsKnown && !CardGuiGameState.gameActiveOrStarting()
+                        && entry.count() > 0 && !"limit_break".equals(entry.id())
+                        && ClientLotteryState.cardUseCooldownMatches > 0) {
+                    return text("tag.cooldown").getString();
+                }
+            }
             if (isCrate(entry) && entry.count() > 0) return text("tag.openable").getString();
             return null;
         }
@@ -1511,7 +1542,10 @@ public final class WarehouseScreen extends Screen {
                 }
                 String tag = tag();
                 if (tag != null) {
-                    int color = role != null ? WarehouseTheme.DANGER : entry.equipped() ? WarehouseTheme.TEAL : CrateArt.GOLD_LINE;
+                    boolean cardCooldownTag = entry.kind().equals("card") && !canUse(entry)
+                            && !"limit_break".equals(entry.id()) && ClientLotteryState.cardUseCooldownMatches > 0;
+                    int color = role != null || cardCooldownTag ? WarehouseTheme.DANGER
+                            : entry.equipped() ? WarehouseTheme.TEAL : CrateArt.GOLD_LINE;
                     float tw = font.width(tag) + 13;
                     // 放不下文字时只留状态菱形，完整状态在悬停提示与详情面板里。
                     boolean label = tw + quantityW + 8 <= w;

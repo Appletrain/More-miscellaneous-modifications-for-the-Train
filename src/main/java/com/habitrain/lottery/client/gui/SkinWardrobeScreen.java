@@ -9,19 +9,20 @@ import com.habitrain.lottery.api.skin.client.SkinPreviewContext;
 import com.habitrain.lottery.api.skin.client.SkinSoundPreferences;
 import com.habitrain.lottery.client.SkinClient;
 import com.habitrain.lottery.client.WardrobeExtras;
+import com.habitrain.lottery.client.gui.WardrobeChrome.ButtonRole;
 import com.habitrain.lottery.skin.SkinNetwork;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
-import net.minecraft.locale.Language;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.Util;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -32,14 +33,15 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 
-/** Independent wardrobe. Browsing is local; equipped state only comes from the server. */
+/**
+ * First-Class Dressing Trunk &amp; 3D Showcase ({@code 贵宾试衣箱 / 行装陈列柜}).
+ *
+ * <p>Browsing is local; equipped state and weapon sound preferences are strictly server-authoritative.</p>
+ */
 public final class SkinWardrobeScreen extends Screen {
     private static final String[] TYPES = {"knife", "revolver", "bat", "grenade", "hat", "back", "title"};
-    // Midnight carriage enamel, brass fittings, pale labels and mint status lights.
-    private static final int BACK = 0xFF101D2A, PANEL = 0xFF1B2D3D, TILE = 0xFF223849;
-    private static final int LINE = 0xFF415A6B, INK = 0xFFE8F1EE, MUTED = 0xFFA4B8C3;
-    private static final int BRASS = 0xFFE9BD76, MINT = 0xFF8AD7BC;
     private static final ItemStack NAME_TAG_ICON = new ItemStack(Items.NAME_TAG);
     private static final ItemStack BARRIER_ICON = new ItemStack(Items.BARRIER);
     private static final java.util.concurrent.ConcurrentHashMap<ResourceLocation, Boolean> HAT_ICON_CACHE =
@@ -48,8 +50,10 @@ public final class SkinWardrobeScreen extends Screen {
     public static void clearArtCache() {
         HAT_ICON_CACHE.clear();
     }
+
     /** Drag sensitivities per pixel; pitch is clamped so the model never flips over. */
     private static final float YAW_SENSITIVITY = 0.03F, PITCH_SENSITIVITY = 0.02F, PITCH_LIMIT = 1.4F;
+
     private final Screen parent;
     private final SkinPreviewContext.Session previewSession = new SkinPreviewContext.Session();
     private final List<TileButton> cards = new ArrayList<>();
@@ -57,7 +61,9 @@ public final class SkinWardrobeScreen extends Screen {
     private List<Entry> catalog = List.of(), visible = List.of();
     private WardrobeLayout layout;
     private EditBox search;
-    private ActionButton equip, previous, next, filterButton, sortButton, hats, reload, view, sound;
+    private int searchWellX, searchWellY, searchWellW, searchWellH;
+    private int badgeX, badgeY, badgeW, badgeH;
+    private ActionButton equip, previous, next, filterButton, sortButton, hats, reload, view, sound, closeButton, backButton;
     private int typeIndex, page, filter;
     private boolean sortByName, received, initialized;
     /** The third-person model is the default preview; 2D keeps the flat skin icon. */
@@ -69,20 +75,31 @@ public final class SkinWardrobeScreen extends Screen {
     private long pendingSoundAt;
     private String titleEquipped = "";
     private List<String> knownTitles = List.of();
-    private long requestAt, pendingAt;
+    private long openedAt = -1L, requestAt, pendingAt;
     private int attempts;
     private long ownedCount, totalCount;
     private Entry cachedSelectedEntry;
+    private String noticeKey = "loading";
     private Component notice = text("loading");
 
     private record Entry(String id, Component name, boolean owned, boolean equipped,
                          boolean available, int color, ItemStack icon, SkinQuality quality,
                          ResourceLocation flatIcon) {}
 
-    public SkinWardrobeScreen(Screen parent) { super(text("title")); this.parent = parent; }
+    public SkinWardrobeScreen(Screen parent) {
+        super(text("title"));
+        this.parent = parent;
+    }
+
     private static Component text(String key, Object... args) {
         return Component.translatable("screen.habitrain_lottery.wardrobe." + key, args);
     }
+
+    private void setNotice(String key) {
+        this.noticeKey = key;
+        this.notice = text(key);
+    }
+
     private String type() { return TYPES[typeIndex]; }
     private boolean titles() { return "title".equals(type()); }
     private Component category(String type) {
@@ -120,82 +137,158 @@ public final class SkinWardrobeScreen extends Screen {
                 : Component.empty();
     }
 
-    @Override protected void init() {
+    @Override
+    protected void init() {
+        if (openedAt < 0L) openedAt = Util.getMillis();
         layout = WardrobeLayout.of(width, height);
-        cards.clear(); tabs.clear();
-        int x = layout.x() + 10, w = layout.width() - 20;
-        int tabW = (w - (TYPES.length - 1) * 4) / TYPES.length;
+        cards.clear();
+        tabs.clear();
+
+        int x = layout.gridX();
+        int totalW = layout.innerWidth();
+
+        // 1) Header controls: fixed chamfered brass close button [×] + optional side-by-side hats mode button
+        int headerBtnY = layout.y() + (layout.headerHeight() - 16) / 2;
+        closeButton = action(layout.right() - layout.padX() - 18, headerBtnY, 18, 16,
+                Component.literal("\u00D7"), ButtonRole.HEADER_CLOSE, b -> onClose());
+        closeButton.setTooltip(Tooltip.create(text("close")));
+
+        int hatsW = Math.min(104, Math.max(82, totalW / 4));
+        hats = action(closeButton.getX() - 5 - hatsW, headerBtnY, hatsW, 16,
+                text("hats.0"), ButtonRole.HEADER_HATS, b -> {
+                    WardrobeExtras.cycleHatMode();
+                    updateControls();
+                });
+        hats.setTooltip(Tooltip.create(text("hats.hint")));
+
+        // 2) Seven continuous brass-trimmed trunk-tag category tabs (pixel-exact span without right-edge gap)
+        int tabGap = 3;
         for (int i = 0; i < TYPES.length; i++) {
             final int index = i;
-            tabs.add(action(x + i * (tabW + 4), layout.y() + 34, tabW, category(TYPES[i]), b -> {
-                typeIndex = index; page = 0; selected = "default"; refreshCatalog();
-                // Start at the rear when entering back cosmetics; dragging still rotates freely.
-                previewYaw = "back".equals(type()) ? 9.0F : 0.0F;
-                previewPitch = 0.0F;
-            }));
+            int tx0 = x + i * (totalW + tabGap) / TYPES.length;
+            int tx1 = x + (i + 1) * (totalW + tabGap) / TYPES.length - tabGap;
+            tabs.add(action(tx0, layout.tabsY(), Math.max(24, tx1 - tx0), layout.tabHeight(),
+                    category(TYPES[i]), ButtonRole.CATEGORY_TAB, b -> {
+                        typeIndex = index;
+                        page = 0;
+                        selected = "default";
+                        refreshCatalog();
+                        // Start at the rear when entering back cosmetics; dragging still rotates freely.
+                        previewYaw = "back".equals(type()) ? 9.0F : 0.0F;
+                        previewPitch = 0.0F;
+                    }));
         }
-        // Keep this widget alive while typing: rebuilding the screen loses the cursor/focus.
-        int controlWidth = Math.min(88, w / 4), searchWidth = w - 2 * controlWidth - 8;
-        search = new EditBox(font, x, layout.y() + 60, searchWidth, 20, text("search"));
-        search.setMaxLength(100); search.setHint(text("search")); search.setValue(query);
-        search.setResponder(value -> { query = value; page = 0; refreshCatalog(); });
+
+        // 3) Recessed deep-midnight search well + chamfered capsule filter/sort controls
+        int controlWidth = Math.min(86, Math.max(58, totalW / 5));
+        searchWellX = x;
+        searchWellY = layout.toolbarY();
+        searchWellW = Math.max(72, totalW - 2 * controlWidth - 8);
+        searchWellH = layout.toolbarHeight();
+
+        // Keep EditBox instance alive while typing; borderless so vanilla never draws a pure-black box.
+        boolean wasFocused = search != null && search.isFocused();
+        search = new EditBox(font, searchWellX + 18, searchWellY + (searchWellH - 8) / 2,
+                Math.max(36, searchWellW - 34), 10, text("search"));
+        search.setBordered(false);
+        search.setMaxLength(100);
+        search.setHint(text("search").copy().withColor(0xFF6B758E));
+        search.setTextColor(WardrobeChrome.TEXT_CHAMPAGNE);
+        search.setValue(query);
+        search.setResponder(value -> {
+            query = value;
+            page = 0;
+            refreshCatalog();
+        });
         addRenderableWidget(search);
-        filterButton = action(x + searchWidth + 4, search.getY(), controlWidth, text("filter.0"), b -> {
-            filter = (filter + 1) % 3; page = 0; refreshCatalog();
-        });
-        sortButton = action(x + searchWidth + controlWidth + 8, search.getY(), controlWidth, text("sort.quality"), b -> {
-            sortByName = !sortByName; page = 0; refreshCatalog();
-        });
-        equip = action(layout.detailX() + 8, layout.gridY() + layout.contentHeight() - 28,
-                layout.detailWidth() - 16, text("equip"), b -> equipSelected());
-        sound = action(layout.detailX() + 8, equip.getY(), layout.detailWidth() - 16,
-                text("sound.on"), b -> {
+        if (wasFocused) setFocused(search);
+
+        filterButton = action(searchWellX + searchWellW + 4, searchWellY, controlWidth, searchWellH,
+                text("filter.0"), ButtonRole.TOOLBAR_FILTER, b -> {
+                    filter = (filter + 1) % 3;
+                    page = 0;
+                    refreshCatalog();
+                });
+        sortButton = action(searchWellX + searchWellW + controlWidth + 8, searchWellY,
+                totalW - searchWellW - controlWidth - 8, searchWellH,
+                text("sort.quality"), ButtonRole.TOOLBAR_SORT, b -> {
+                    sortByName = !sortByName;
+                    page = 0;
+                    refreshCatalog();
+                });
+
+        // 4) Right 3D Showcase Cabinet controls: primary Equip button, secondary Sound toggle, floating 3D/2D badge
+        int actionY = layout.gridY() + layout.contentHeight() - 24;
+        equip = action(layout.detailX() + 8, actionY, layout.detailWidth() - 16, 18,
+                text("equip"), ButtonRole.EQUIP_PRIMARY, b -> equipSelected());
+
+        sound = action(layout.detailX() + 8, actionY, layout.detailWidth() - 16, 18,
+                text("sound.on"), ButtonRole.SOUND_TOGGLE, b -> {
                     Entry entry = selectedEntry();
                     if (!sound.active || entry == null) return;
                     boolean enabled = !SkinSoundPreferences.isEnabled(type(), entry.id());
                     if (SkinSoundPreferences.requestEnabled(type(), entry.id(), enabled)) {
-                        pendingSoundType = type(); pendingSoundId = entry.id(); pendingSoundEnabled = enabled;
-                        pendingSoundAt = Util.getMillis(); notice = text("saving");
-                    } else notice = text("sound.save_failed");
+                        pendingSoundType = type();
+                        pendingSoundId = entry.id();
+                        pendingSoundEnabled = enabled;
+                        pendingSoundAt = Util.getMillis();
+                        setNotice("saving");
+                    } else {
+                        setNotice("sound.save_failed");
+                    }
                     updateControls();
                 });
         sound.setTooltip(Tooltip.create(text("sound.hint")));
-        view = action(layout.detailX() + layout.detailWidth() - 52,
-                layout.gridY() + layout.contentHeight() - 48, 44, text("view.3d"), b -> {
-                    view3d = !view3d; updateControls();
+
+        view = action(layout.detailX() + layout.detailWidth() - 44, layout.gridY() + 35, 34, 14,
+                text("view.3d"), ButtonRole.VIEW_BADGE, b -> {
+                    view3d = !view3d;
+                    updateControls();
                 });
         view.setTooltip(Tooltip.create(text("view.hint")));
-        previous = action(x, layout.bottom() - 26, 26, Component.literal("<"), b -> changePage(-1));
+
+        // 5) Integrated Footer Dock controls
+        int footerBtnY = layout.footerY() + (layout.footerHeight() - 18) / 2;
+        previous = action(x, footerBtnY, 22, 18, Component.literal("<"), ButtonRole.FOOTER_NAV, b -> changePage(-1));
         previous.setTooltip(Tooltip.create(text("previous")));
-        next = action(x + 92, layout.bottom() - 26, 26, Component.literal(">"), b -> changePage(1));
+        next = action(x + 78, footerBtnY, 22, 18, Component.literal(">"), ButtonRole.FOOTER_NAV, b -> changePage(1));
         next.setTooltip(Tooltip.create(text("next")));
-        reload = action(x + 124, layout.bottom() - 26, 56, text("refresh"), b -> requestCatalog());
-        action(layout.x() + layout.width() - 70, layout.bottom() - 26, 60, text("back"), b -> onClose());
-        hats = action(layout.x() + layout.width() - 126, layout.y() + 8, 116, text("hats.0"), b -> {
-            WardrobeExtras.cycleHatMode(); updateControls();
-        });
-        hats.setTooltip(Tooltip.create(text("hats.hint")));
+        reload = action(x + 106, footerBtnY, 50, 18, text("refresh"), ButtonRole.FOOTER_NAV, b -> requestCatalog());
+        int backW = Math.min(58, Math.max(46, totalW / 7));
+        backButton = action(layout.right() - layout.padX() - backW, footerBtnY, backW, 18,
+                text("back"), ButtonRole.FOOTER_NAV, b -> onClose());
+
         if (!initialized) {
             initialized = true;
-            knownTitles = WardrobeExtras.titles(); titleEquipped = WardrobeExtras.equippedTitle();
+            knownTitles = WardrobeExtras.titles();
+            titleEquipped = WardrobeExtras.equippedTitle();
             requestCatalog();
         }
         refreshCatalog();
     }
 
-    private ActionButton action(int x, int y, int w, Component label, Button.OnPress press) {
-        return addRenderableWidget(new ActionButton(x, y, w, 20, label, press));
+    private ActionButton action(int x, int y, int w, int h, Component label, ButtonRole role, Button.OnPress press) {
+        return addRenderableWidget(new ActionButton(x, y, w, h, label, role, press));
     }
+
     private void requestCatalog() {
         if (pendingId != null || pendingSoundId != null) return;
-        received = false; attempts = 0; notice = text("loading"); sendRefresh();
+        received = false;
+        attempts = 0;
+        setNotice("loading");
+        sendRefresh();
         if (layout != null && equip != null) refreshCatalog();
     }
+
     private void sendRefresh() {
-        requestAt = Util.getMillis(); attempts++;
+        requestAt = Util.getMillis();
+        attempts++;
         if (ClientPlayNetworking.canSend(SkinNetwork.Request.TYPE)) {
             ClientPlayNetworking.send(new SkinNetwork.Request("", "refresh"));
-        } else { attempts = 3; notice = text("unavailable"); }
+        } else {
+            attempts = 3;
+            setNotice("unavailable");
+        }
     }
 
     /** Called on the client thread after the authoritative catalog has been replaced. */
@@ -206,8 +299,11 @@ public final class SkinWardrobeScreen extends Screen {
                     ? SkinClient.entries().stream().noneMatch(e -> e.type().equals(pendingType) && e.equipped())
                     : SkinClient.entries().stream().anyMatch(e -> e.type().equals(pendingType)
                             && e.id().equals(pendingId) && e.equipped());
-            notice = text(applied ? "saved" : "unchanged"); pendingId = null;
-        } else if (pendingId == null && pendingSoundId == null) notice = text("hint");
+            setNotice(applied ? "saved" : "unchanged");
+            pendingId = null;
+        } else if (pendingId == null && pendingSoundId == null) {
+            setNotice("hint");
+        }
         if (layout != null) refreshCatalog();
     }
 
@@ -215,7 +311,8 @@ public final class SkinWardrobeScreen extends Screen {
     public void refreshSounds() {
         if (pendingSoundId != null) {
             boolean applied = SkinSoundPreferences.isEnabled(pendingSoundType, pendingSoundId) == pendingSoundEnabled;
-            notice = text(applied ? "saved" : "unchanged"); pendingSoundId = null;
+            setNotice(applied ? "saved" : "unchanged");
+            pendingSoundId = null;
         }
         if (layout != null) updateControls();
     }
@@ -224,21 +321,22 @@ public final class SkinWardrobeScreen extends Screen {
         List<Entry> list = new ArrayList<>();
         if (titles()) {
             // Upstream only accepts owned title IDs; do not offer an unsupported clear request.
-            if (titleEquipped.isBlank()) list.add(new Entry("default", text("no_title"), true, true, true,
-                    BRASS, NAME_TAG_ICON, null, null));
+            if (titleEquipped.isBlank()) {
+                list.add(new Entry("default", text("no_title"), true, true, true,
+                        WardrobeChrome.BRASS, NAME_TAG_ICON, null, null));
+            }
             for (String id : knownTitles.stream().filter(s -> s != null && !s.isBlank()).distinct().toList()) {
                 list.add(new Entry(id, Component.translatableWithFallback(id, id), true,
-                        id.equals(titleEquipped), true, BRASS, NAME_TAG_ICON, null, null));
+                        id.equals(titleEquipped), true, WardrobeChrome.BRASS, NAME_TAG_ICON, null, null));
             }
         } else if (received) {
             boolean hasEquipped = SkinClient.entries().stream().anyMatch(e -> e.type().equals(type()) && e.equipped());
-            list.add(new Entry("default", text("default"), true, !hasEquipped, true, MUTED, defaultIcon(), null, null));
+            list.add(new Entry("default", text("default"), true, !hasEquipped, true,
+                    WardrobeChrome.TEXT_SECONDARY, defaultIcon(), null, null));
             for (var entry : SkinClient.entries()) {
                 if (!type().equals(entry.type())) continue;
                 var definition = HabiSkinApi.find(entry.type(), entry.id());
-                // Availability is resolved by SkinClient's sprite-based check; comparing
-                // against ModelManager#getMissingModel never matched (audit F-01), which
-                // made this branch unreachable and let model-less skins be equipped.
+                // Availability is resolved by SkinClient's sprite-based check (audit F-01).
                 boolean available = definition.isPresent() && SkinClient.hasModel(entry.type(), entry.id());
                 ResourceLocation flatIcon = null;
                 if ("hat".equals(entry.type()) && definition.isPresent() && minecraft != null) {
@@ -266,25 +364,35 @@ public final class SkinWardrobeScreen extends Screen {
         }
         ownedCount = owned;
         totalCount = total;
+
         String term = query.strip().toLowerCase(Locale.ROOT);
         Comparator<Entry> comparator = Comparator.comparing(e -> e.name().getString().toLowerCase(Locale.ROOT));
-        if (!sortByName) comparator = Comparator.comparing((Entry e) -> !e.equipped())
-                .thenComparing(e -> !e.owned()).thenComparing(comparator);
+        if (!sortByName) {
+            comparator = Comparator.comparing((Entry e) -> !e.equipped())
+                    .thenComparing(e -> !e.owned())
+                    .thenComparing(comparator);
+        }
         if (!titles()) {
             // Keep the default appearance first and quality groups intact in both sort modes.
             comparator = Comparator.comparing((Entry e) -> !"default".equals(e.id()))
                     .thenComparing(Entry::quality, Comparator.nullsLast(Comparator.reverseOrder()))
                     .thenComparing(comparator);
         }
-        visible = catalog.stream().filter(e -> filter == 0 || (filter == 1 ? e.owned() : !e.owned()))
+        visible = catalog.stream()
+                .filter(e -> filter == 0 || (filter == 1 ? e.owned() : !e.owned()))
                 .filter(e -> e.id().toLowerCase(Locale.ROOT).contains(term)
                         || e.name().getString().toLowerCase(Locale.ROOT).contains(term))
-                .sorted(comparator.thenComparing(Entry::id)).toList();
+                .sorted(comparator.thenComparing(Entry::id))
+                .toList();
         page = Math.max(0, Math.min(page, pages() - 1));
-        if (visible.stream().noneMatch(e -> e.id().equals(selected))) selected = visible.isEmpty() ? "" : visible.getFirst().id();
+        if (visible.stream().noneMatch(e -> e.id().equals(selected))) {
+            selected = visible.isEmpty() ? "" : visible.getFirst().id();
+        }
         refreshSelectedEntry();
-        buildCards(); updateControls();
+        buildCards();
+        updateControls();
     }
+
     private ItemStack defaultIcon() {
         return switch (type()) {
             case "title" -> NAME_TAG_ICON;
@@ -292,17 +400,24 @@ public final class SkinWardrobeScreen extends Screen {
             default -> SkinItems.defaultStack(type());
         };
     }
+
     /** Stack shown on the model: the type's real item, carrying the selected skin component. */
     private ItemStack previewStack(Entry entry) {
         if (entry == null || "default".equals(entry.id())) return SkinItems.defaultStack(type());
         return SkinItems.styled(type(), entry.id());
     }
+
     private ItemStack handStack(Entry entry) {
         return "hat".equals(type()) || "back".equals(type()) ? ItemStack.EMPTY : previewStack(entry);
     }
-    private ItemStack headStack(Entry entry) { return "hat".equals(type()) ? previewStack(entry) : ItemStack.EMPTY; }
+
+    private ItemStack headStack(Entry entry) {
+        return "hat".equals(type()) ? previewStack(entry) : ItemStack.EMPTY;
+    }
+
     private boolean model3d() { return view3d && !titles() && PlayerPreview.available(); }
     private int pages() { return Math.max(1, (visible.size() + layout.pageSize() - 1) / layout.pageSize()); }
+
     private void refreshSelectedEntry() {
         cachedSelectedEntry = null;
         for (Entry e : catalog) {
@@ -312,6 +427,7 @@ public final class SkinWardrobeScreen extends Screen {
             }
         }
     }
+
     private Entry selectedEntry() {
         if (cachedSelectedEntry != null && cachedSelectedEntry.id().equals(selected)) {
             return cachedSelectedEntry;
@@ -319,6 +435,36 @@ public final class SkinWardrobeScreen extends Screen {
         refreshSelectedEntry();
         return cachedSelectedEntry;
     }
+
+    /** Resolves external card text (author / event badge) or legacy v1 description for showcase display. */
+    private Component resolveAttribution(Entry entry) {
+        if (entry == null || titles()) return null;
+        Optional<Component> cardText = SkinCardText.find(type(), entry.id());
+        if (cardText.isPresent() && !cardText.get().getString().isBlank()) {
+            return cardText.get();
+        }
+        Component legacy = legacySkinDescription(type(), entry.id());
+        return legacy.getString().isBlank() ? null : legacy;
+    }
+
+    private int stageTop(Entry entry) {
+        Component attribution = resolveAttribution(entry);
+        boolean twoRows = attribution != null && layout.contentHeight() >= 136;
+        return layout.gridY() + (twoRows ? 43 : 31);
+    }
+
+    private int stageBottom() {
+        return layout.gridY() + layout.contentHeight() - 30;
+    }
+
+    private int stageLeft() {
+        return layout.detailX() + 6;
+    }
+
+    private int stageWidth() {
+        return layout.detailWidth() - 12;
+    }
+
     private void buildCards() {
         String focusedId = getFocused() instanceof TileButton tile ? tile.entry.id() : null;
         if (focusedId != null) setFocused(null);
@@ -328,194 +474,463 @@ public final class SkinWardrobeScreen extends Screen {
         for (int i = start; i < end; i++) {
             int index = i - start;
             cards.add(addRenderableWidget(new TileButton(
-                    layout.gridX() + index % layout.columns() * (layout.cardWidth() + 6),
-                    layout.gridY() + index / layout.columns() * (layout.cardHeight() + 6), visible.get(i))));
+                    layout.gridX() + index % layout.columns() * (layout.cardWidth() + WardrobeLayout.CARD_GAP),
+                    layout.gridY() + index / layout.columns() * (layout.cardHeight() + WardrobeLayout.CARD_GAP),
+                    visible.get(i))));
         }
         if (focusedId != null) {
             TileButton replacement = cards.stream().filter(card -> card.entry.id().equals(focusedId)).findFirst().orElse(null);
             setFocused(replacement == null ? search : replacement);
         }
     }
+
     private void updateControls() {
         Entry entry = selectedEntry();
-        boolean connected = titles() ? WardrobeExtras.canEquipTitle() : received && ClientPlayNetworking.canSend(SkinNetwork.Request.TYPE);
+        boolean connected = titles()
+                ? WardrobeExtras.canEquipTitle()
+                : received && ClientPlayNetworking.canSend(SkinNetwork.Request.TYPE);
         equip.active = pendingId == null && pendingSoundId == null && connected
                 && entry != null && entry.owned() && entry.available() && !entry.equipped();
-        equip.setMessage(pendingId != null ? text("saving") : entry == null ? text("select")
-                : entry.equipped() ? text("equipped") : !entry.owned() ? text("locked")
-                : !entry.available() ? text("missing") : "default".equals(entry.id()) ? text("restore") : text("equip"));
+
+        if (pendingId != null) {
+            equip.role = ButtonRole.EQUIP_PRIMARY;
+            equip.setMessage(text("saving"));
+        } else if (entry == null) {
+            equip.role = ButtonRole.EQUIP_LOCKED;
+            equip.setMessage(text("select"));
+        } else if (entry.equipped()) {
+            equip.role = ButtonRole.EQUIP_EQUIPPED;
+            equip.setMessage(text("equipped_active"));
+        } else if (!entry.owned()) {
+            equip.role = ButtonRole.EQUIP_LOCKED;
+            equip.setMessage(text("locked_action"));
+        } else if (!entry.available()) {
+            equip.role = ButtonRole.EQUIP_MISSING;
+            equip.setMessage(text("missing"));
+        } else if ("default".equals(entry.id())) {
+            equip.role = ButtonRole.EQUIP_PRIMARY;
+            equip.setMessage(text("restore"));
+        } else {
+            equip.role = ButtonRole.EQUIP_PRIMARY;
+            equip.setMessage(text("equip"));
+        }
+
         sound.visible = entry != null && !titles() && SkinSounds.supports(type(), entry.id());
         sound.active = sound.visible && pendingId == null && pendingSoundId == null
                 && SkinClient.soundPreferencesReady() && ClientPlayNetworking.canSend(SkinNetwork.SoundRequest.TYPE);
         int actionWidth = layout.detailWidth() - 16;
-        equip.setWidth(sound.visible ? (actionWidth - 4) / 2 : actionWidth);
         if (sound.visible) {
-            sound.setX(equip.getX() + equip.getWidth() + 4);
-            sound.setWidth(actionWidth - equip.getWidth() - 4);
+            int equipW = Math.max(48, (actionWidth - 4) * 54 / 100);
+            equip.setWidth(equipW);
+            sound.setX(equip.getX() + equipW + 4);
+            sound.setWidth(actionWidth - equipW - 4);
             sound.chosen = SkinSoundPreferences.isEnabled(type(), entry.id());
             sound.setMessage(text(pendingSoundId != null ? "saving" : sound.chosen ? "sound.on" : "sound.off"));
+        } else {
+            equip.setWidth(actionWidth);
         }
-        previous.active = page > 0; next.active = page < pages() - 1;
+
+        previous.active = page > 0;
+        next.active = page < pages() - 1;
         reload.active = pendingId == null && pendingSoundId == null && (received || Util.getMillis() - requestAt > 1200);
+
+        filterButton.subState = filter;
+        filterButton.chosen = filter != 0;
         filterButton.setMessage(text("filter." + filter));
-        sortButton.setMessage(text(titles() ? (sortByName ? "sort.name" : "sort.owned")
+
+        sortButton.chosen = sortByName;
+        sortButton.setMessage(text(titles()
+                ? (sortByName ? "sort.name" : "sort.owned")
                 : (sortByName ? "sort.quality_name" : "sort.quality")));
-        hats.visible = "hat".equals(type()); hats.setMessage(text("hats." + WardrobeExtras.hatMode()));
+
+        hats.visible = "hat".equals(type());
+        int hatMode = WardrobeExtras.hatMode();
+        hats.subState = hatMode;
+        hats.chosen = hatMode != 0;
+        hats.setMessage(text("hats." + hatMode));
+
         view.visible = !titles();
         view.active = !titles();
+        view.chosen = view3d;
         view.setMessage(text(view3d ? "view.3d" : "view.2d"));
+        view.setX(stageLeft() + stageWidth() - view.getWidth() - 4);
+        view.setY(stageTop(entry) + 4);
+
+        if (search != null) {
+            boolean noMatch = !query.isBlank() && visible.isEmpty() && (received || titles());
+            search.setTextColor(noMatch ? WardrobeChrome.TEXT_CORAL : WardrobeChrome.TEXT_CHAMPAGNE);
+        }
+
         for (int i = 0; i < tabs.size(); i++) tabs.get(i).chosen = i == typeIndex;
     }
+
     private void equipSelected() {
         Entry entry = selectedEntry();
         if (!equip.active || entry == null) return;
-        pendingId = entry.id(); pendingType = type(); pendingAt = Util.getMillis(); notice = text("saving");
+        pendingId = entry.id();
+        pendingType = type();
+        pendingAt = Util.getMillis();
+        setNotice("saving");
         if (titles()) WardrobeExtras.equipTitle("default".equals(entry.id()) ? "" : entry.id());
         else ClientPlayNetworking.send(new SkinNetwork.Request(type(), entry.id()));
         updateControls();
     }
 
-    @Override public void tick() {
+    @Override
+    public void tick() {
         long now = Util.getMillis();
         if (!received && attempts < 3 && now - requestAt > 1200) sendRefresh();
-        if (!received && attempts >= 3 && now - requestAt > 4000)
-            notice = text(ClientPlayNetworking.canSend(SkinNetwork.Request.TYPE) ? "timeout" : "unavailable");
+        if (!received && attempts >= 3 && now - requestAt > 4000) {
+            setNotice(ClientPlayNetworking.canSend(SkinNetwork.Request.TYPE) ? "timeout" : "unavailable");
+        }
         var latestTitles = WardrobeExtras.titles();
         String latestEquipped = WardrobeExtras.equippedTitle();
         if (!knownTitles.equals(latestTitles) || !titleEquipped.equals(latestEquipped)) {
-            knownTitles = latestTitles; titleEquipped = latestEquipped;
+            knownTitles = latestTitles;
+            titleEquipped = latestEquipped;
             if ("title".equals(pendingType) && pendingId != null
                     && ("default".equals(pendingId) ? latestEquipped.isBlank() : latestEquipped.equals(pendingId))) {
-                pendingId = null; notice = text("saved");
+                pendingId = null;
+                setNotice("saved");
             }
             if (titles()) refreshCatalog();
         }
         if (pendingId != null && now - pendingAt > 5000) {
-            pendingId = null; notice = text("save_timeout");
+            pendingId = null;
+            setNotice("save_timeout");
             // Fetch actual state, never repeat a mutation after an ambiguous timeout.
-            if (ClientPlayNetworking.canSend(SkinNetwork.Request.TYPE))
+            if (ClientPlayNetworking.canSend(SkinNetwork.Request.TYPE)) {
                 ClientPlayNetworking.send(new SkinNetwork.Request("", "refresh"));
+            }
         }
         if (pendingSoundId != null && now - pendingSoundAt > 5000) {
-            pendingSoundId = null; notice = text("save_timeout");
-            if (ClientPlayNetworking.canSend(SkinNetwork.Request.TYPE))
+            pendingSoundId = null;
+            setNotice("save_timeout");
+            if (ClientPlayNetworking.canSend(SkinNetwork.Request.TYPE)) {
                 ClientPlayNetworking.send(new SkinNetwork.Request("", "refresh"));
+            }
         }
         updateControls();
     }
+
     private void changePage(int offset) {
         int target = Math.max(0, Math.min(pages() - 1, page + offset));
         if (target == page) return;
-        page = target; buildCards(); updateControls();
+        page = target;
+        buildCards();
+        updateControls();
     }
-    @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
         if (x >= layout.gridX() && x < layout.detailX() && y >= layout.gridY()
                 && y < layout.gridY() + layout.contentHeight() && vertical != 0) {
-            changePage(vertical > 0 ? -1 : 1); return true;
+            changePage(vertical > 0 ? -1 : 1);
+            return true;
         }
         return super.mouseScrolled(x, y, horizontal, vertical);
     }
-    /** The rendered player is the only draggable surface; cards and buttons keep normal clicks. */
+
+    private boolean overSearchClear(double mx, double my) {
+        return !query.isEmpty()
+                && mx >= searchWellX + searchWellW - 17 && mx < searchWellX + searchWellW
+                && my >= searchWellY && my < searchWellY + searchWellH;
+    }
+
+    private boolean overSearchWell(double mx, double my) {
+        return mx >= searchWellX && mx < searchWellX + searchWellW
+                && my >= searchWellY && my < searchWellY + searchWellH;
+    }
+
+    private boolean overViewBadge(double mx, double my) {
+        return view != null && view.visible
+                && mx >= view.getX() && mx < view.getX() + view.getWidth()
+                && my >= view.getY() && my < view.getY() + view.getHeight();
+    }
+
+    /** The rendered player mirror stage is the draggable surface; floating 3D/2D badge and cards keep clicks. */
     private boolean overPreview(double x, double y) {
-        return model3d() && x >= layout.detailX() + 4 && x < layout.detailX() + layout.detailWidth() - 4
-                && y >= layout.gridY() + 28 && y < layout.gridY() + layout.contentHeight() - 50;
+        Entry entry = selectedEntry();
+        return model3d() && !overViewBadge(x, y)
+                && x >= stageLeft() && x < stageLeft() + stageWidth()
+                && y >= stageTop(entry) && y < stageBottom();
     }
-    @Override public boolean mouseClicked(double x, double y, int button) {
-        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && overPreview(x, y)) { dragging = true; return true; }
-        return super.mouseClicked(x, y, button);
+
+    @Override
+    public boolean mouseClicked(double x, double y, int button) {
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            if (overSearchClear(x, y)) {
+                search.setValue("");
+                setFocused(search);
+                search.setFocused(true);
+                return true;
+            }
+            if (overPreview(x, y)) {
+                dragging = true;
+                return true;
+            }
+        }
+        boolean handled = super.mouseClicked(x, y, button);
+        if (!handled && button == GLFW.GLFW_MOUSE_BUTTON_LEFT && overSearchWell(x, y) && search != null) {
+            setFocused(search);
+            search.setFocused(true);
+            return true;
+        }
+        return handled;
     }
-    @Override public boolean mouseDragged(double x, double y, int button, double dragX, double dragY) {
+
+    @Override
+    public boolean mouseDragged(double x, double y, int button, double dragX, double dragY) {
         if (dragging && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-            // Same sign convention as the vanilla mouse-follow preview, but unbounded on yaw
-            // so the whole model (including its back) can be inspected.
+            // Unbounded on yaw so the whole model (including back cosmetics) can be inspected 360 degrees.
             previewYaw -= (float) dragX * YAW_SENSITIVITY;
             previewPitch = Mth.clamp(previewPitch - (float) dragY * PITCH_SENSITIVITY, -PITCH_LIMIT, PITCH_LIMIT);
             return true;
         }
         return super.mouseDragged(x, y, button, dragX, dragY);
     }
-    @Override public boolean mouseReleased(double x, double y, int button) {
-        if (dragging && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) { dragging = false; return true; }
+
+    @Override
+    public boolean mouseReleased(double x, double y, int button) {
+        if (dragging && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            dragging = false;
+            return true;
+        }
         return super.mouseReleased(x, y, button);
     }
-    @Override public boolean keyPressed(int key, int scan, int modifiers) {
-        if (key == GLFW.GLFW_KEY_F && hasControlDown()) { setFocused(search); return true; }
-        if (!search.isFocused() && WardrobeExtras.matchesOpenKey(key, scan)) { WardrobeExtras.drainKeyClicks(); onClose(); return true; }
+
+    @Override
+    public boolean keyPressed(int key, int scan, int modifiers) {
+        if (key == GLFW.GLFW_KEY_F && (hasControlDown() || (modifiers & GLFW.GLFW_MOD_CONTROL) != 0)) {
+            setFocused(search);
+            if (search != null) search.setFocused(true);
+            return true;
+        }
+        if (!search.isFocused() && WardrobeExtras.matchesOpenKey(key, scan)) {
+            WardrobeExtras.drainKeyClicks();
+            onClose();
+            return true;
+        }
         if (!search.isFocused() && (key == GLFW.GLFW_KEY_PAGE_DOWN || key == GLFW.GLFW_KEY_PAGE_UP)) {
-            changePage(key == GLFW.GLFW_KEY_PAGE_DOWN ? 1 : -1); return true;
+            changePage(key == GLFW.GLFW_KEY_PAGE_DOWN ? 1 : -1);
+            return true;
         }
         return super.keyPressed(key, scan, modifiers);
     }
 
-    @Override public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
-        // Screen.render invokes this before its widgets. The custom shell is drawn below.
+    @Override
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        // Screen.render invokes this before widgets; custom 35% neutral dim & trunk shell are drawn in render().
     }
-    @Override public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
-        g.fillGradient(0, 0, width, height, BACK, 0xFF0A131D);
-        int x = layout.x(), y = layout.y(), w = layout.width();
-        g.fill(x, y, x + w, layout.bottom(), PANEL);
-        g.renderOutline(x, y, w, layout.height(), LINE);
-        g.fill(x, y, x + 3, y + 28, BRASS);
-        g.drawString(font, title, x + 12, y + 13, INK, false);
-        if (!hats.visible) {
-            Component count = !received && !titles() ? text("loading") : text("collection", ownedCount, totalCount);
-            g.drawString(font, count, x + w - 12 - font.width(count), y + 13, MUTED, false);
+
+    @Override
+    public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        // 1) 35% pure-black neutral dim backdrop (no native fullscreen blur)
+        WardrobeChrome.drawBackdrop(g, width, height, openedAt);
+
+        // 2) Compute header right-hand collection badge geometry (coexists smoothly with hats toggle!)
+        int rightAnchor = (hats != null && hats.visible ? hats.getX() : closeButton.getX()) - 6;
+        int minTitleRight = layout.x() + layout.padX() + 14 + font.width(title) + 10;
+        String fullBadgeText = !received && !titles()
+                ? text("loading").getString()
+                : titles()
+                        ? text("titles_count", totalCount).getString()
+                        : text("collection_ex", ownedCount, totalCount).getString();
+        String compactBadgeText = titles()
+                ? String.valueOf(totalCount)
+                : (ownedCount + " / " + totalCount);
+        String chosenBadgeText = fullBadgeText;
+        int desiredBadgeW = font.width(chosenBadgeText) + 16;
+        if (rightAnchor - desiredBadgeW < minTitleRight && (!received && !titles() ? false : true)) {
+            chosenBadgeText = compactBadgeText;
+            desiredBadgeW = font.width(chosenBadgeText) + 16;
         }
-        renderDetail(g);
+        boolean showBadge = rightAnchor - desiredBadgeW >= layout.x() + layout.padX() + 36;
+        badgeH = 16;
+        badgeY = layout.y() + (layout.headerHeight() - badgeH) / 2;
+        badgeW = showBadge ? desiredBadgeW : 0;
+        badgeX = showBadge ? rightAnchor - badgeW : rightAnchor;
+
+        // Estimate title right edge so the trunk shell's Art-Deco rail filigree fills only the open span
+        int estimatedTitleRight = estimateHeaderTitleRight(badgeX - 8);
+
+        // 3) Outer First-Class Dressing Trunk shell, brass bevels, corner rivets & Art-Deco rails
+        WardrobeChrome.drawTrunkShell(g, layout, estimatedTitleRight + 10, badgeX - 10);
+
+        // 4) Header title & collection progress micro-badge
+        WardrobeChrome.drawHeaderTitle(g, font, layout, title, text("subtitle"), badgeX - 8);
+        boolean badgeHovered = showBadge && mouseX >= badgeX && mouseX < badgeX + badgeW
+                && mouseY >= badgeY && mouseY < badgeY + badgeH;
+        if (showBadge) {
+            float ratio = totalCount > 0 ? (float) ownedCount / (float) totalCount : 1.0f;
+            WardrobeChrome.drawCollectionBadge(g, font, badgeX, badgeY, badgeW, badgeH,
+                    chosenBadgeText, ratio, received && !titles(), badgeHovered);
+        }
+
+        // 5) Sunken midnight search well (drawn before EditBox text)
+        boolean noMatch = !query.isBlank() && visible.isEmpty() && (received || titles());
+        WardrobeChrome.drawSearchWell(g, font, searchWellX, searchWellY, searchWellW, searchWellH,
+                search != null && search.isFocused(), !query.isEmpty(), noMatch, overSearchClear(mouseX, mouseY));
+
+        // 6) Left recessed velvet vitrine tray & right 3D arched dressing-mirror showcase
+        WardrobeChrome.drawVitrineTray(g, layout.gridX(), layout.gridY(), layout.gridWidth(), layout.contentHeight());
+        List<Component> detailNameplateTooltip = renderDetail(g, mouseX, mouseY);
+
+        // 7) Render interactive widgets (tabs, EditBox text, filter/sort, vitrine cards, 3D/2D badge, equip/sound, footer nav)
         super.render(g, mouseX, mouseY, delta);
+
+        // 8) Empty vitrine state message (1.0x crisp typography)
         if (visible.isEmpty()) {
             Component empty = !received && !titles() ? text("loading") : text("no_results");
-            int ty = layout.gridY() + 12;
-            for (var line : font.split(empty, layout.gridWidth() - 16)) {
-                g.drawString(font, line, layout.gridX() + 8, ty, MUTED, false); ty += 12;
+            int ty = layout.gridY() + Math.max(12, layout.contentHeight() / 2 - 10);
+            for (var line : font.split(empty, layout.gridWidth() - 20)) {
+                int lx = layout.gridX() + (layout.gridWidth() - font.width(line)) / 2;
+                g.drawString(font, line, lx, ty, WardrobeChrome.TEXT_SECONDARY, false);
+                ty += 12;
             }
         }
-        g.drawCenteredString(font, (page + 1) + " / " + pages(), layout.gridX() + 59, layout.bottom() - 20, MUTED);
+
+        // 9) Integrated Footer Dock: page pill & live status notice with indicator jewel
+        int footerBtnY = layout.footerY() + (layout.footerHeight() - 18) / 2;
+        WardrobeChrome.drawPagePill(g, font, layout.gridX() + 25, footerBtnY, 50, 18,
+                (page + 1) + " / " + pages());
+
         Component status = received && catalog.size() == 1 && query.isBlank() && !titles() && pendingId == null
                 ? text("empty_catalog") : notice;
-        clippedText(g, status, layout.gridX(), layout.bottom() - 40, w - 20, MUTED);
+        int statusLeft = reload.getX() + reload.getWidth() + 10;
+        int statusRight = backButton.getX() - 8;
+        if (statusRight - statusLeft >= 36) {
+            int jewelColor = switch (noticeKey) {
+                case "saved" -> WardrobeChrome.EMERALD_HI;
+                case "loading", "saving" -> WardrobeChrome.BRASS_HI;
+                case "timeout", "save_timeout", "unavailable", "unchanged", "sound.save_failed" -> WardrobeChrome.TEXT_CORAL;
+                default -> WardrobeChrome.BRASS;
+            };
+            WardrobeChrome.drawStatusJewel(g, statusLeft + 3.5f, layout.footerY() + layout.footerHeight() * 0.5f, jewelColor);
+            clippedText(g, status, statusLeft + 10, layout.footerY() + (layout.footerHeight() - 8) / 2,
+                    statusRight - statusLeft - 10,
+                    jewelColor == WardrobeChrome.TEXT_CORAL ? WardrobeChrome.TEXT_CORAL : WardrobeChrome.TEXT_SECONDARY);
+        }
+
+        // 10) Auxiliary hover tooltips for non-widget chrome plaques
+        if (badgeHovered && !titles() && received) {
+            g.renderTooltip(font, text("collection_hint"), mouseX, mouseY);
+        } else if (detailNameplateTooltip != null && !detailNameplateTooltip.isEmpty()) {
+            g.renderComponentTooltip(font, detailNameplateTooltip, mouseX, mouseY);
+        }
     }
-    private void renderDetail(GuiGraphics g) {
+
+    private int estimateHeaderTitleRight(int maxRightX) {
+        int cursor = layout.x() + layout.padX() + 11 + font.width(title.getString());
+        String sub = text("subtitle").getString();
+        if (!sub.isEmpty()) {
+            int extra = font.width("  ·  ") + font.width(sub);
+            if (cursor + extra + 10 <= maxRightX) cursor += extra;
+        }
+        return cursor;
+    }
+
+    /** Renders the Right-Hand First-Class Dressing Mirror Showcase; returns a tooltip if the nameplate is hovered. */
+    private List<Component> renderDetail(GuiGraphics g, int mouseX, int mouseY) {
         int x = layout.detailX(), y = layout.gridY(), w = layout.detailWidth(), h = layout.contentHeight();
-        g.fill(x, y, x + w, y + h, BACK); g.renderOutline(x, y, w, h, LINE);
         Entry entry = selectedEntry();
-        if (entry == null) { clippedText(g, text("select"), x + 10, y + 12, w - 20, MUTED); return; }
-        if (entry.quality() != null) {
-            g.fillGradient(x + 1, y + 1, x + w - 1, y + h - 1,
-                    SkinQualityStyle.top(entry.quality(), 0), SkinQualityStyle.bottom(entry.quality()));
+        int sLeft = stageLeft(), sTop = stageTop(entry), sWidth = stageWidth(), sBot = stageBottom();
+
+        WardrobeChrome.drawShowcaseCabinet(g, x, y, w, h, sLeft, sTop, sWidth, sBot,
+                entry == null ? null : entry.quality(), entry != null && model3d());
+
+        if (entry == null) {
+            clippedText(g, text("select"), x + 10, y + 10, w - 20, WardrobeChrome.TEXT_SECONDARY);
+            return null;
         }
-        clippedText(g, entry.name(), x + 10, y + 10, w - 20, INK);
-        int artTop = y + 28, artBottom = y + h - 50;
-        if (entry.quality() != null) {
-            clippedText(g, SkinQualityStyle.label(entry.quality()), x + 10, y + 22, w - 20, entry.color());
-            artTop = y + 32;
-            // Keep at least one 16px item visible at the minimum 320x240 GUI size.
-            if (h < 130) artBottom = y + h - 46;
-        }
-        // Cabinet rails frame the actual model; no replacement illustration obscures it.
-        g.fill(x + 12, artBottom + 1, x + w - 12, artBottom + 2, LINE);
-        if (model3d()) {
-            // Other players see the real stack in third person, so preview exactly that.
-            final int previewTop = artTop, previewBottom = artBottom;
-            previewSession.render(minecraft.player, type() + "/" + entry.id(), () ->
-                    PlayerPreview.render(g, x + 4, previewTop, x + w - 4, previewBottom, previewYaw, previewPitch,
-                            handStack(entry), headStack(entry), "hat".equals(type())));
+
+        // 1) Showcase Nameplate Header (1.0x crisp Skin Name + Quality Jewel Badge + Author/Source SkinCardText)
+        clippedText(g, entry.name(), x + 9, y + 7, w - 18, WardrobeChrome.TEXT_IVORY);
+
+        Component attribution = resolveAttribution(entry);
+        boolean twoRowMeta = attribution != null && h >= 136;
+        int metaY = y + 19;
+        int diamondCol = entry.quality() != null
+                ? SkinQualityStyle.crestHighlight(entry.quality())
+                : WardrobeChrome.BRASS;
+
+        WardrobeChrome.QuadBatch geo = WardrobeChrome.QuadBatch.begin(g);
+        geo.diamond(x + 11.5f, metaY + 4.0f, 2.0f, 2.0f, diamondCol);
+        geo.end();
+
+        if (twoRowMeta) {
+            Component tierLine = entry.quality() != null
+                    ? SkinQualityStyle.label(entry.quality())
+                    : (titles() ? text("titles") : text("default_issue"));
+            clippedComponent(g, tierLine, x + 16, metaY, w - 24,
+                    entry.quality() != null ? diamondCol : WardrobeChrome.TEXT_SECONDARY);
+            clippedComponent(g, attribution, x + 9, y + 31, w - 18, WardrobeChrome.TEXT_CHAMPAGNE);
         } else {
-            int size = Math.max(16, Math.min(w - 32, artBottom - artTop - 4));
-            g.enableScissor(x + 4, artTop, x + w - 4, artBottom);
+            Component combined;
+            if (entry.quality() != null && attribution != null) {
+                combined = SkinQualityStyle.tierName(entry.quality()).copy()
+                        .append(Component.literal(" · ").withColor(WardrobeChrome.BRASS_DIM & 0xFFFFFF))
+                        .append(attribution);
+            } else if (entry.quality() != null) {
+                combined = SkinQualityStyle.label(entry.quality());
+            } else if (attribution != null) {
+                combined = attribution;
+            } else {
+                combined = titles() ? text("titles") : text("default_issue");
+            }
+            clippedComponent(g, combined, x + 16, metaY, w - 24,
+                    entry.quality() != null ? diamondCol : WardrobeChrome.TEXT_SECONDARY);
+        }
+
+        // 2) Arched Dressing Mirror Stage Content (3D Player on Brass Pedestal / Title Plaque / 2D Icon)
+        if (model3d()) {
+            final int previewTop = sTop + 2, previewBottom = sBot - 2;
+            previewSession.render(minecraft.player, type() + "/" + entry.id(), () ->
+                    PlayerPreview.render(g, sLeft + 2, previewTop, sLeft + sWidth - 2, previewBottom,
+                            previewYaw, previewPitch, handStack(entry), headStack(entry), "hat".equals(type())));
+            if (!dragging && sBot - sTop >= 68) {
+                clippedText(g, text("drag_hint"), sLeft + 6, sBot - 11, sWidth - 12, 0x969C8D71);
+            }
+        } else if (titles()) {
+            int stageH = sBot - sTop;
+            int iconSize = Math.max(16, Math.min(28, stageH / 3));
+            int iconCy = sTop + Math.max(14, stageH / 3);
+            g.enableScissor(sLeft + 2, sTop + 2, sLeft + sWidth - 2, sBot - 2);
             try {
-                drawIcon(g, entry, x + w / 2, (artTop + artBottom) / 2, size);
+                drawIcon(g, entry, sLeft + sWidth / 2, iconCy, iconSize);
+            } finally {
+                g.disableScissor();
+            }
+            String playerName = minecraft != null && minecraft.player != null
+                    ? minecraft.player.getGameProfile().getName() : "Player";
+            WardrobeChrome.drawTitleStagePlaque(g, font, sLeft, sTop, sWidth, sBot,
+                    entry.name(), "default".equals(entry.id()), playerName);
+        } else {
+            int size = Math.max(16, Math.min(sWidth - 28, sBot - sTop - 10));
+            g.enableScissor(sLeft + 2, sTop + 2, sLeft + sWidth - 2, sBot - 2);
+            try {
+                drawIcon(g, entry, sLeft + sWidth / 2, (sTop + sBot) / 2, size);
             } finally {
                 g.disableScissor();
             }
         }
-        if (h > 180) clippedText(g, Component.literal(entry.id()), x + 10, artBottom - 12, w - 20, MUTED);
-        clippedText(g, state(entry), x + 10, y + h - 42, w - 20 - (view.visible ? 48 : 0),
-                entry.equipped() ? MINT : MUTED);
+
+        // Hovering the top nameplate reveals full unclipped title, quality, attribution & technical ID
+        if (mouseX >= x + 4 && mouseX < x + w - 4 && mouseY >= y + 4 && mouseY < sTop) {
+            List<Component> tip = new ArrayList<>();
+            tip.add(entry.name().copy().withColor(WardrobeChrome.TEXT_IVORY & 0xFFFFFF));
+            if (entry.quality() != null) tip.add(SkinQualityStyle.label(entry.quality()));
+            if (attribution != null) tip.add(attribution);
+            tip.add(Component.literal("ID: " + entry.id()).withColor(0xFF7D8599));
+            return tip;
+        }
+        return null;
     }
+
     private Component state(Entry entry) {
         return text(entry.equipped() ? "equipped" : !entry.available() ? "missing" : entry.owned() ? "owned" : "locked");
     }
+
     private void drawIcon(GuiGraphics g, Entry entry, int cx, int cy, int size) {
         if (entry.flatIcon() != null) {
             g.flush();
@@ -528,7 +943,10 @@ public final class SkinWardrobeScreen extends Screen {
             }
             return;
         }
-        if (entry.icon().isEmpty()) { g.drawCenteredString(font, "?", cx, cy - 4, MUTED); return; }
+        if (entry.icon().isEmpty()) {
+            g.drawCenteredString(font, "?", cx, cy - 4, WardrobeChrome.TEXT_SECONDARY);
+            return;
+        }
         g.pose().pushPose();
         try {
             g.pose().translate(cx - size / 2f, cy - size / 2f, 0);
@@ -538,50 +956,82 @@ public final class SkinWardrobeScreen extends Screen {
             g.pose().popPose();
         }
     }
+
     private void clippedText(GuiGraphics g, Component component, int x, int y, int maxWidth, int color) {
-        String value = component.getString();
-        if (font.width(value) > maxWidth) value = font.plainSubstrByWidth(value, Math.max(0, maxWidth - font.width("…"))) + "…";
-        g.drawString(font, value, x, y, color, false);
+        if (maxWidth <= 0) return;
+        String shown = WardrobeChrome.clipPlain(font, component.getString(), maxWidth);
+        g.drawString(font, shown, x, y, color, false);
     }
+
+    /** Preserves rich {@link Component} text colors while clipping cleanly at 1.0x integer pixel scale. */
+    private void clippedComponent(GuiGraphics g, Component component, int x, int y, int maxWidth, int fallbackColor) {
+        if (maxWidth <= 0 || component == null) return;
+        if (font.width(component) <= maxWidth) {
+            g.drawString(font, component, x, y, fallbackColor, false);
+            return;
+        }
+        Component ellipsis = Component.literal("…").setStyle(component.getStyle());
+        int budget = Math.max(0, maxWidth - font.width(ellipsis));
+        FormattedText clipped = FormattedText.composite(font.substrByWidth(component, budget), ellipsis);
+        g.drawString(font, Language.getInstance().getVisualOrder(clipped), x, y, fallbackColor, false);
+    }
+
     private class ActionButton extends Button {
+        ButtonRole role;
         boolean chosen;
-        ActionButton(int x, int y, int w, int h, Component label, OnPress press) {
+        int subState;
+
+        ActionButton(int x, int y, int w, int h, Component label, ButtonRole role, OnPress press) {
             super(x, y, w, h, label, press, DEFAULT_NARRATION);
+            this.role = role;
         }
-        @Override protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float delta) {
-            int border = chosen || isFocused() ? BRASS : isHovered() && active ? MINT : LINE;
-            g.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), chosen ? 0xFF3B4C52 : TILE);
-            g.renderOutline(getX(), getY(), getWidth(), getHeight(), border);
-            if (chosen) g.fill(getX() + 3, getY() + getHeight() - 2, getX() + getWidth() - 3, getY() + getHeight() - 1, BRASS);
-            g.enableScissor(getX() + 3, getY(), getX() + getWidth() - 3, getY() + getHeight());
-            try {
-                g.drawCenteredString(font, getMessage(), getX() + getWidth() / 2, getY() + (getHeight() - 8) / 2, active ? INK : MUTED);
-            } finally {
-                g.disableScissor();
-            }
+
+        @Override
+        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float delta) {
+            WardrobeChrome.drawButton(g, font, getX(), getY(), getWidth(), getHeight(),
+                    getMessage(), role, active, chosen, isHovered(), isFocused(), subState);
         }
     }
+
     private final class TileButton extends ActionButton {
-        private static final float CARD_TEXT_SCALE = 0.75F;
         private final Entry entry;
         private final Component baseTooltip, baseNarration;
         private Component cardText;
+
         TileButton(int x, int y, Entry entry) {
-            super(x, y, layout.cardWidth(), layout.cardHeight(), entry.name().copy().append(" · ").append(state(entry))
-                            .append(entry.quality() == null ? Component.empty() : Component.literal(" · ").append(SkinQualityStyle.label(entry.quality()))),
-                    b -> { selected = entry.id(); cachedSelectedEntry = entry; updateControls(); });
+            super(x, y, layout.cardWidth(), layout.cardHeight(),
+                    entry.name().copy().append(" · ").append(state(entry))
+                            .append(entry.quality() == null ? Component.empty()
+                                    : Component.literal(" · ").append(SkinQualityStyle.label(entry.quality()))),
+                    ButtonRole.FOOTER_NAV,
+                    b -> {
+                        selected = entry.id();
+                        cachedSelectedEntry = entry;
+                        updateControls();
+                    });
             this.entry = entry;
-            Component tooltip = entry.name().copy().append("\n").append(state(entry)).append("\n" + entry.id());
-            if (entry.quality() != null) tooltip = tooltip.copy().append("\n").append(SkinQualityStyle.label(entry.quality()));
+
+            Component tooltip = entry.name().copy().withColor(WardrobeChrome.TEXT_IVORY & 0xFFFFFF)
+                    .append("\n").append(state(entry));
+            if (entry.quality() != null) {
+                tooltip = tooltip.copy().append("\n").append(SkinQualityStyle.label(entry.quality()));
+            }
             if (!"title".equals(type())) {
                 Component description = legacySkinDescription(type(), entry.id());
-                if (!description.getString().isEmpty()) tooltip = tooltip.copy().append("\n").append(description);
+                if (!description.getString().isEmpty()) {
+                    tooltip = tooltip.copy().append("\n").append(description);
+                }
             }
-            baseTooltip = tooltip.copy().append(entry.available() ? Component.empty() : text("missing_hint"));
+            if (!entry.available()) {
+                tooltip = tooltip.copy().append(text("missing_hint"));
+            }
+            tooltip = tooltip.copy().append(Component.literal("\nID: " + entry.id()).withColor(0xFF7D8599));
+            baseTooltip = tooltip;
             baseNarration = getMessage().copy();
             setTooltip(Tooltip.create(baseTooltip));
             refreshCardText();
         }
+
         private void refreshCardText() {
             Component latest = SkinCardText.find(type(), entry.id()).orElse(null);
             if (Objects.equals(cardText, latest)) return;
@@ -591,57 +1041,53 @@ public final class SkinWardrobeScreen extends Screen {
             setMessage(latest == null ? baseNarration
                     : baseNarration.copy().append(" · ").append(latest));
         }
-        @Override protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float delta) {
+
+        @Override
+        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float delta) {
             refreshCardText();
             int x = getX(), y = getY(), w = getWidth(), h = getHeight();
             boolean picked = selected.equals(entry.id());
-            if (entry.quality() == null) g.fill(x, y, x + w, y + h, picked ? 0xFF304957 : TILE);
-            else g.fillGradient(x, y, x + w, y + h,
-                    SkinQualityStyle.top(entry.quality(), picked || isHovered() ? 1 : 0), SkinQualityStyle.bottom(entry.quality()));
-            g.renderOutline(x, y, w, h, isFocused() ? INK : picked ? BRASS : isHovered() ? MINT : LINE);
-            g.fill(x + 1, y + 1, x + 3, y + h - 1, entry.color());
-            int size = Math.max(16, Math.min(44, h - 40));
-            g.enableScissor(x + 4, y + 2, x + w - 4, y + h - 29);
+            int lift = (!WardrobeChrome.isLowMotion() && (isHovered() || picked)) ? 1 : 0;
+            int fy = y - lift;
+
+            WardrobeChrome.drawVitrineCard(g, x, y, w, h, entry.quality(),
+                    picked, isHovered(), isFocused(), entry.equipped(), entry.owned());
+
+            int iconTop = fy + 5;
+            int iconBot = fy + h - 28;
+            int size = Math.max(16, Math.min(44, iconBot - iconTop - 2));
+            g.enableScissor(x + 4, iconTop, x + w - 4, iconBot);
             try {
-                drawIcon(g, entry, x + w / 2, y + (h - 28) / 2, size);
+                drawIcon(g, entry, x + w / 2, (iconTop + iconBot) / 2, size);
             } finally {
                 g.disableScissor();
             }
-            clippedText(g, entry.name(), x + 7, y + h - 26, w - 14, entry.owned() ? INK : MUTED);
-            Component status = state(entry);
-            int statusWidth = w - 14;
-            if (cardText != null) {
-                // Preserve room for the ownership/equipment status even on the smallest cards.
-                statusWidth = Math.min(font.width(status), Math.max(1, (w - 18) / 2));
-                int textWidth = w - 18 - statusWidth;
-                renderCardText(g, x + w - 7, y + h - 13, textWidth);
-            }
-            clippedText(g, status, x + 7, y + h - 13, statusWidth, entry.equipped() ? MINT : MUTED);
-        }
-        private void renderCardText(GuiGraphics g, int right, int top, int maxWidth) {
-            if (maxWidth <= 0) return;
-            int unscaledWidth = (int) Math.floor(maxWidth / CARD_TEXT_SCALE);
-            FormattedText display = cardText;
-            if (font.width(display) > unscaledWidth) {
-                Component ellipsis = Component.literal("…").setStyle(cardText.getStyle());
-                if (font.width(ellipsis) > unscaledWidth) return;
-                display = FormattedText.composite(font.substrByWidth(cardText,
-                        Math.max(0, unscaledWidth - font.width(ellipsis))), ellipsis);
-            }
-            g.pose().pushPose();
-            try {
-                g.pose().translate(right - font.width(display) * CARD_TEXT_SCALE,
-                        top + font.lineHeight * (1 - CARD_TEXT_SCALE), 0);
-                g.pose().scale(CARD_TEXT_SCALE, CARD_TEXT_SCALE, 1);
-                g.drawString(font, Language.getInstance().getVisualOrder(display), 0, 0, INK, false);
-            } finally { g.pose().popPose(); }
+
+            // Strictly 1.0x crisp integer-pixel two-line label plate (Name + Status; author moved to Showcase & Tooltip)
+            int maxTextW = Math.max(16, w - 12);
+            String nameStr = WardrobeChrome.clipPlain(font, entry.name().getString(), maxTextW);
+            int nameCol = picked ? WardrobeChrome.TEXT_IVORY
+                    : (entry.owned() ? WardrobeChrome.TEXT_CHAMPAGNE : WardrobeChrome.TEXT_SECONDARY);
+            g.drawString(font, nameStr, x + (w - font.width(nameStr)) / 2, fy + h - 23, nameCol, false);
+
+            String statusStr = WardrobeChrome.clipPlain(font, state(entry).getString(), maxTextW);
+            int statusCol = entry.equipped() ? WardrobeChrome.EMERALD_HI
+                    : !entry.available() ? WardrobeChrome.TEXT_CORAL
+                    : entry.owned() ? WardrobeChrome.BRASS
+                    : WardrobeChrome.TEXT_SLATE;
+            g.drawString(font, statusStr, x + (w - font.width(statusStr)) / 2, fy + h - 11, statusCol, false);
         }
     }
-    @Override public boolean isPauseScreen() { return false; }
-    @Override public void onClose() {
+
+    @Override
+    public boolean isPauseScreen() { return false; }
+
+    @Override
+    public void onClose() {
         if (minecraft == null) return;
         Screen target = parent instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>
                 && CardGuiGameState.gameActiveOrStarting() ? null : parent;
         minecraft.setScreen(target);
     }
 }
+

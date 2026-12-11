@@ -1,0 +1,53 @@
+// Real 3D client visual & functional verification for First-Class Dressing Trunk SkinWardrobeScreen.
+// Usage: ./gradlew -I tools/wardrobe-smoke.gradle runClient --no-daemon
+apply from: new File(gradle.startParameter.currentDir, 'tools/warehouse-smoke.gradle')
+allprojects {
+    afterEvaluate {
+        configurations.modImplementation.dependencies.removeAll { dep ->
+            (dep.group == 'org.agmas' && dep.name == 'star_rail_express')
+                    || (dep.group == 'com.habitrain.core' && dep.name == 'habitrain_core')
+        }
+        def defaultSkinJar = file('../habitrain-skins/build/devlibs/habitrain_skins-1.1.0-dev.jar')
+        def skinModJarPath = project.findProperty('skinModJar')
+        def chosenJar = (skinModJarPath != null && !skinModJarPath.toString().isBlank())
+                ? file(skinModJarPath.toString())
+                : (defaultSkinJar.isFile() ? defaultSkinJar : null)
+        if (chosenJar != null) {
+            if (!chosenJar.isFile()) {
+                throw new GradleException("Configured skinModJar does not exist: ${chosenJar}")
+            }
+            dependencies {
+                runtimeOnly files(chosenJar)
+            }
+        }
+        sourceSets.smoke.java.setSrcDirs(['tools/wardrobe-smoke/java'])
+        sourceSets.smoke.resources.setSrcDirs(['tools/wardrobe-smoke/resources'])
+        loom.runs.client.runDir 'build/wardrobe-client-run'
+        loom.runs.client.vmArg '-Dmixin.debug.export=false'
+        loom.runs.client.vmArg '-Dmax.bg.threads=1'
+        def sysFreeType = new File('/usr/lib/x86_64-linux-gnu/libfreetype.so.6')
+        if (sysFreeType.isFile()) {
+            loom.runs.client.vmArg "-Dorg.lwjgl.freetype.libname=${sysFreeType.absolutePath}"
+        }
+        tasks.register('writeSmokeLaunchScript') {
+            dependsOn tasks.named('smokeClasses'), tasks.named('configureClientLaunch')
+            doLast {
+                def rc = tasks.named('runClient').get()
+                def workDir = file('build/wardrobe-client-run')
+                workDir.mkdirs()
+                def javaExe = rc.javaLauncher.present
+                        ? rc.javaLauncher.get().executablePath.asFile.absolutePath
+                        : new File(System.getProperty('java.home'), 'bin/java').absolutePath
+                def cp = rc.classpath.files.collect { it.absolutePath }.join(File.pathSeparator)
+                def cmd = [javaExe]
+                cmd.addAll(rc.allJvmArgs)
+                cmd.addAll(['-cp', cp, rc.mainClass.get()])
+                cmd.addAll(rc.args)
+                def quoted = cmd.collect { arg -> "'" + arg.toString().replace("'", "'\"'\"'") + "'" }.join(' ')
+                def scriptFile = new File(workDir, 'launch-smoke.sh')
+                scriptFile.setText("#!/usr/bin/env bash\nset -euo pipefail\ncd '" + workDir.absolutePath.replace("'", "'\"'\"'") + "'\nexec " + quoted + "\n", 'UTF-8')
+                scriptFile.setExecutable(true)
+            }
+        }
+    }
+}

@@ -148,6 +148,7 @@ public final class HabiLotteryMod implements ModInitializer {
                     com.habitrain.lottery.card.SelfSelectRoleConfigService.reset();
                     ActiveCardForces.clear();
                     SelfSelectForces.clear();
+                    com.habitrain.lottery.card.CardUseCooldowns.clear();
                     com.habitrain.lottery.card.CardUseService.clearRefundState();
                     LoginRewardService.resetObservedDayUtc();
                     com.habitrain.lottery.time.LotteryDayClock.resetAll();
@@ -207,6 +208,7 @@ public final class HabiLotteryMod implements ModInitializer {
         CommandRegistrationCallback.EVENT.register(LotteryCommands::register);
         com.habitrain.lottery.grant.SelfSelectRoleHook.register();
         CardForceGuaranteeHook.register();
+        com.habitrain.lottery.card.CardUseCooldowns.register();
     }
 
     public static MinecraftServer getServer() {
