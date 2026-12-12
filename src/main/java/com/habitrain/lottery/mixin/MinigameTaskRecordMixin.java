@@ -1,5 +1,6 @@
 package com.habitrain.lottery.mixin;
 
+import com.habitrain.lottery.daily.config.DailyTaskTracker;
 import com.habitrain.lottery.record.MatchDetailRecorder;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -26,6 +27,9 @@ public class MinigameTaskRecordMixin {
         MatchDetailRecorder.beginMinigameTaskScope(sp, blockMinigameId);
         try {
             completed = Boolean.TRUE.equals(original.call(sp, pos, reward, blockMinigameId));
+            if (completed) {
+                DailyTaskTracker.onQuestFinished(sp, blockMinigameId);
+            }
             return completed;
         } finally {
             MatchDetailRecorder.endMinigameTaskScope(sp, blockMinigameId, completed);

@@ -133,6 +133,11 @@ public final class DisguiseIdentityBridge {
                     && (role.getNormalSkin(subject, false) != null || role.getNormalSkin(subject, true) != null)) {
                 return Resolution.hidden();
             }
+            var worldModifiers = org.agmas.harpymodloader.component.WorldModifierComponent.KEY.getNullable(subject.level());
+            if (worldModifiers != null
+                    && worldModifiers.isModifier(subject, pro.fazeclan.river.stupid_express.constants.SEModifiers.JEB_)) {
+                return Resolution.hidden();
+            }
 
             UUID target = resolveServerDisguiseTarget(subject);
             if (target != null && !target.equals(subject.getUUID())) {

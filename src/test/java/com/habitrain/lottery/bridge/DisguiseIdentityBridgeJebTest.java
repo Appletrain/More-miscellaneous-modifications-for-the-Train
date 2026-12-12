@@ -44,4 +44,39 @@ class DisguiseIdentityBridgeJebTest {
         assertEquals(DisguiseIdentityBridge.Kind.SELF, resolution.kind());
         assertNull(resolution.targetUuid());
     }
+
+    @Test
+    void resolveServerChecksJebModifierToStripPersonalWeaponAndGrenadeSkins() throws java.io.IOException {
+        boolean[] sawJebField = {false};
+        boolean[] sawIsModifier = {false};
+        try (var in = DisguiseIdentityBridgeJebTest.class.getClassLoader()
+                .getResourceAsStream("com/habitrain/lottery/bridge/DisguiseIdentityBridge.class")) {
+            org.junit.jupiter.api.Assertions.assertNotNull(in);
+            new org.objectweb.asm.ClassReader(in).accept(new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                @Override
+                public org.objectweb.asm.MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] ex) {
+                    if (!"resolveServer".equals(name)) {
+                        return null;
+                    }
+                    return new org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                        @Override
+                        public void visitFieldInsn(int opcode, String owner, String fieldName, String fieldDesc) {
+                            if ("JEB_".equals(fieldName)) {
+                                sawJebField[0] = true;
+                            }
+                        }
+
+                        @Override
+                        public void visitMethodInsn(int opcode, String owner, String mName, String mDesc, boolean itf) {
+                            if ("isModifier".equals(mName)) {
+                                sawIsModifier[0] = true;
+                            }
+                        }
+                    };
+                }
+            }, org.objectweb.asm.ClassReader.SKIP_DEBUG | org.objectweb.asm.ClassReader.SKIP_FRAMES);
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(sawJebField[0], "resolveServer must check SEModifiers.JEB_");
+        org.junit.jupiter.api.Assertions.assertTrue(sawIsModifier[0], "resolveServer must query WorldModifierComponent#isModifier");
+    }
 }
