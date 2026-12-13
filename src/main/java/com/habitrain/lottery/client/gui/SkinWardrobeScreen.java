@@ -12,6 +12,7 @@ import com.habitrain.lottery.client.WardrobeExtras;
 import com.habitrain.lottery.client.gui.WardrobeChrome.ButtonRole;
 import com.habitrain.lottery.skin.SkinNetwork;
 import com.mojang.blaze3d.systems.RenderSystem;
+import io.wifi.starrailexpress.client.util.ClientKeyEdgeGuard;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
@@ -706,9 +707,11 @@ public final class SkinWardrobeScreen extends Screen {
             if (search != null) search.setFocused(true);
             return true;
         }
-        if (!search.isFocused() && WardrobeExtras.matchesOpenKey(key, scan)) {
-            WardrobeExtras.drainKeyClicks();
-            onClose();
+        if ((search == null || !search.isFocused()) && WardrobeExtras.matchesOpenKey(key, scan)) {
+            if (!ClientKeyEdgeGuard.isRepeatEvent()) {
+                WardrobeExtras.suppressOpenKeyUntilRelease();
+                onClose();
+            }
             return true;
         }
         if (!search.isFocused() && (key == GLFW.GLFW_KEY_PAGE_DOWN || key == GLFW.GLFW_KEY_PAGE_UP)) {

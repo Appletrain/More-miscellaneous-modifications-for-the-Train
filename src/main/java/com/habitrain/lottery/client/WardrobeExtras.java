@@ -2,6 +2,7 @@ package com.habitrain.lottery.client;
 
 import io.wifi.starrailexpress.SREClientConfig;
 import io.wifi.starrailexpress.client.SREClient;
+import io.wifi.starrailexpress.client.util.ClientKeyEdgeGuard;
 import io.wifi.starrailexpress.network.UpdateNameTagSelectedPayload;
 import net.exmo.sre.nametag.NameTagInventoryComponent;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -13,6 +14,7 @@ import java.util.List;
 /** Data/protocol adapter for the non-skin controls formerly hosted in the upstream screen. */
 public final class WardrobeExtras {
     private static boolean keybindRegistered;
+    private static final ClientKeyEdgeGuard.KeyLatch SKINS_KEY_LATCH = new ClientKeyEdgeGuard.KeyLatch();
 
     private WardrobeExtras() {}
 
@@ -23,23 +25,23 @@ public final class WardrobeExtras {
         }
         keybindRegistered = true;
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (SREClient.skinsKeybind == null) {
+            if (SREClient.skinsKeybind == null || client == null || client.player == null || client.level == null) {
+                SKINS_KEY_LATCH.reset();
                 return;
             }
-            boolean pressed = false;
-            while (SREClient.skinsKeybind.consumeClick()) {
-                pressed = true;
-            }
-            if (pressed && client != null && client.screen == null && client.player != null && client.level != null) {
+            if (SKINS_KEY_LATCH.consumeRisingEdge(client, SREClient.skinsKeybind) && client.screen == null) {
+                SKINS_KEY_LATCH.suppressUntilRelease(SREClient.skinsKeybind);
                 SkinClient.openWardrobe(client, null);
             }
         });
     }
 
+    public static void suppressOpenKeyUntilRelease() {
+        SKINS_KEY_LATCH.suppressUntilRelease(SREClient.skinsKeybind);
+    }
+
     public static void drainKeyClicks() {
-        while (SREClient.skinsKeybind != null && SREClient.skinsKeybind.consumeClick()) {
-            // Drain pending clicks so closing via the skin hotkey never reopens on the same tick.
-        }
+        SKINS_KEY_LATCH.suppressUntilRelease(SREClient.skinsKeybind);
     }
 
     public static List<String> titles() {
