@@ -162,9 +162,9 @@ class MatchDetailRecordMixinsTargetTest {
         // In production intermediary jar, vanilla override names are obfuscated; verify non-empty method table and declared detail builder.
         assertEquals("rebuildDetailLines", findMethod(screen, "rebuildDetailLines").name);
 
-        // Verify MatchRecordsScreenMixin, MatchRecordsDetailView, and MatchRecordsNearbyTableBar use ZERO vanilla MC stone Button or EditBox widgets
+        // Verify LotteryRecordsScreen, MatchRecordsDetailView, and MatchRecordsNearbyTableBar use ZERO vanilla MC stone Button or EditBox widgets
         for (String rel : List.of(
-                "build/classes/java/main/com/habitrain/lottery/mixin/client/MatchRecordsScreenMixin.class",
+                "build/classes/java/main/com/habitrain/lottery/client/record/LotteryRecordsScreen.class",
                 "build/classes/java/main/com/habitrain/lottery/client/record/MatchRecordsDetailView.class",
                 "build/classes/java/main/com/habitrain/lottery/client/record/MatchRecordsNearbyTableBar.class"
         )) {

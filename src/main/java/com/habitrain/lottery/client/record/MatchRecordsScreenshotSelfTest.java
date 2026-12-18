@@ -158,7 +158,7 @@ public final class MatchRecordsScreenshotSelfTest {
             MatchReplayTableBridge.setTestOverrideState(null);
             stageFrames = 0;
             stage = Stage.EMPTY_STATE;
-            MatchRecordsScreen emptyScreen = new MatchRecordsScreen();
+            MatchRecordsScreen emptyScreen = MatchRecordsScreen.open(null);
             mc.setScreen(emptyScreen);
             ClientMatchRecordCache.resetWindows();
             ClientMatchRecordCache.applyWindow(0, 0, List.of());
@@ -185,7 +185,7 @@ public final class MatchRecordsScreenshotSelfTest {
                     saveShot(mc, "01_empty_state_640x360.png");
                     stageFrames = 0;
                     stage = Stage.COMPACT_MODE;
-                    MatchRecordsScreen next = new MatchRecordsScreen();
+                    MatchRecordsScreen next = MatchRecordsScreen.open(null);
                     mc.setScreen(next);
                     populateSampleLedgerData();
                     next.onWindowUpdated();
@@ -222,7 +222,7 @@ public final class MatchRecordsScreenshotSelfTest {
                     MatchReplayTableBridge.setTestOverrideState(null);
                     stageFrames = 0;
                     stage = Stage.COMPACT_480X270;
-                    MatchRecordsScreen next = new MatchRecordsScreen();
+                    MatchRecordsScreen next = MatchRecordsScreen.open(null);
                     mc.setScreen(next);
                     populateSampleLedgerData();
                     next.onWindowUpdated();
@@ -237,7 +237,7 @@ public final class MatchRecordsScreenshotSelfTest {
                     ));
                     stageFrames = 0;
                     stage = Stage.NEARBY_TABLE_BAR_DOCKED;
-                    MatchRecordsScreen next = new MatchRecordsScreen();
+                    MatchRecordsScreen next = MatchRecordsScreen.open(null);
                     mc.setScreen(next);
                     populateSampleLedgerData();
                     next.onWindowUpdated();
@@ -258,7 +258,7 @@ public final class MatchRecordsScreenshotSelfTest {
                     applyViewport(mc, 1280, 720, 2);
                     stageFrames = 0;
                     stage = Stage.HD_720P_SCALE2;
-                    MatchRecordsScreen next = new MatchRecordsScreen();
+                    MatchRecordsScreen next = MatchRecordsScreen.open(null);
                     mc.setScreen(next);
                     populateSampleLedgerData();
                     next.onWindowUpdated();

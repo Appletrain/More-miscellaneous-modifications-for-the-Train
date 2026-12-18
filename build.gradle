@@ -41,7 +41,9 @@ repositories {
     flatDir { dirs "libs" }
 }
 
-loom { }
+loom {
+    accessWidenerPath = file("src/main/resources/habitrain_lottery.accesswidener")
+}
 
 // 启动前服务器更新选择器：两个不依赖 Minecraft 类的嵌套 mod，通过 jar-in-jar 打进本模组。
 // Fabric 按 mod id 字典序构造语言适配器，AutoModpack 在自己的适配器里完成 preload：
@@ -112,18 +114,13 @@ dependencies {
     modImplementation "com.terraformersmc:modmenu:11.0.3"
     // Upstream already requires Cloth Config; its ConfigData type is needed by the hat controls.
     modCompileOnly("me.shedaniel.cloth:cloth-config-fabric:15.0.140") { transitive = false }
-    modImplementation("org.agmas:star_rail_express:${project.sre_version}") { transitive = false }
-    // 通过 v2 RoleCatalogApi 读取有效角色目录；运行时需要 core 类。
-    // 审核 D-02：依赖必须带版本号，否则「core 改了/删了类而下游不知道」的漂移无法被发现
-    //（旧的无版本号 habitrain_core.jar 就比 2.0.7 还旧，却一直让下游“能编”）。
-    // 审核 B-01 / M-01 / N-01：2.0.12 起 core 提供 api.MatchRestStateApi 与
-    // api.role.v2.RoleVisibilityApi，本模组不再越层引用 core 实现层。
-    // 2.0.19：core 主线合入公开 API 层改造（CoreApi / spi / scene.asset 等新公开类型），
-    // 本模组随基线一起升级并针对 2.0.19 重新构建验证。
-    // 3D 对局回放页需要 2.0.37 的 MatchReplayClientApi；2.0.40 新增 MatchRollbackEvents。
-    modImplementation("com.habitrain.core:habitrain_core:${project.core_version}") { transitive = false }
-    modImplementation("org.ladysnake.cardinal-components-api:cardinal-components-base:6.1.1") { transitive = false }
-    modImplementation("org.ladysnake.cardinal-components-api:cardinal-components-entity:6.1.1") { transitive = false }
+    modCompileOnly("org.agmas:star_rail_express:${project.sre_version}:api") { transitive = false }
+    modCompileOnly("org.agmas:star_rail_express:${project.sre_version}:legacy-api") { transitive = false }
+    modCompileOnly("com.habitrain.core:habitrain_core:${project.core_version}:api") { transitive = false }
+    modRuntimeOnly("org.agmas:star_rail_express:${project.sre_version}") { transitive = false }
+    modRuntimeOnly("com.habitrain.core:habitrain_core:${project.core_version}") { transitive = false }
+    modImplementation("org.ladysnake.cardinal-components-api:cardinal-components-base:6.1.3") { transitive = false }
+    modImplementation("org.ladysnake.cardinal-components-api:cardinal-components-entity:6.1.3") { transitive = false }
 
     testImplementation "org.junit.jupiter:junit-jupiter:5.10.2"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher"
@@ -187,6 +184,10 @@ tasks.named("clean") {
     }
 }
 
+ext.remapApiTaskType = net.fabricmc.loom.task.RemapJarTask
+apply from: "gradle/api-sourceset-isolation.gradle"
+apply from: "gradle/legacy-api.gradle"
+
 tasks.register("stageTestRuntime", Sync) {
     dependsOn(tasks.named("testClasses"))
     into(stagedTestRuntimeDir)
@@ -194,6 +195,9 @@ tasks.register("stageTestRuntime", Sync) {
         into("test")
     }
     from(sourceSets.main.output) {
+        into("main")
+    }
+    from(sourceSets.api.output) {
         into("main")
     }
     from(sourceSets.prelaunch.output) {
@@ -319,6 +323,8 @@ publishing {
     publications {
         create("mavenJava", MavenPublication) {
             artifactId = project.archives_base_name
+            artifact(tasks.named("remapApiJar"))
+            artifact(tasks.named("legacyApiJar"))
             artifact(remapJar) {
                 builtBy remapJar
             }
@@ -350,10 +356,10 @@ publishing {
 tasks.register('verifyIndependentSkins') {
     dependsOn tasks.named('compileJava')
     doLast {
-        def roots = ['api/skin', 'skin']
+        def roots = ['api/skin', 'skin'].collectMany { dir -> ['api', 'main'].collect { group -> [group, dir] } }
         def forbiddenSourcePattern = /(?m)^\s*import\s+(?:static\s+)?(io\.wifi|org\.agmas|pro\.fazeclan|net\.exmo\.sre|dev\.doctor4t)\./
-        roots.each { dir ->
-            fileTree("src/main/java/com/habitrain/lottery/${dir}").matching { include '**/*.java' }.each { source ->
+        roots.each { group, dir ->
+            fileTree("src/${group}/java/com/habitrain/lottery/${dir}").matching { include '**/*.java' }.each { source ->
                 if (source.getText('UTF-8') =~ forbiddenSourcePattern) {
                     throw new GradleException("Upstream import in independent skin component: ${source}")
                 }
@@ -361,8 +367,8 @@ tasks.register('verifyIndependentSkins') {
         }
         def forbiddenInternalPrefixes = ['io/wifi/', 'org/agmas/', 'pro/fazeclan/', 'net/exmo/sre/', 'dev/doctor4t/']
         def forbiddenDotPrefixes = forbiddenInternalPrefixes.collect { it.replace('/', '.') }
-        roots.each { dir ->
-            def classRoot = layout.buildDirectory.dir("classes/java/main/com/habitrain/lottery/${dir}").get().asFile
+        roots.each { group, dir ->
+            def classRoot = layout.buildDirectory.dir("classes/java/${group}/com/habitrain/lottery/${dir}").get().asFile
             if (!classRoot.isDirectory()) return
             fileTree(classRoot).matching { include '**/*.class' }.each { classFile ->
                 byte[] bytes = classFile.bytes

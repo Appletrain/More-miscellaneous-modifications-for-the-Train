@@ -48,7 +48,7 @@ public final class MatchRecordClient {
             status.habitrain$acceptRecord(record);
         } else {
             ClientMatchRecordCache.resetWindows();
-            client.setScreen(new MatchRecordsScreen(record));
+            client.setScreen(MatchRecordsScreen.openRecord(record));
         }
     }
 

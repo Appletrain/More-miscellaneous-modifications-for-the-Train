@@ -18,7 +18,7 @@ import java.util.UUID;
  * 用卡配额、突破上限卡的额外次数与失败返还逻辑。
  */
 public final class DailyFactionCardService {
-    public static final int MAX_DAILY_USES = 4;
+    public static final int MAX_DAILY_USES = com.habitrain.lottery.api.player.HabiCardApi.DAILY_FACTION_CARD_LIMIT;
     public static final int MAX_BONUS_USES = Integer.MAX_VALUE - MAX_DAILY_USES;
 
     private DailyFactionCardService() {}

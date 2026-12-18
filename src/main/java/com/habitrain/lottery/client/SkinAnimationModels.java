@@ -3,6 +3,7 @@ package com.habitrain.lottery.client;
 import com.habitrain.lottery.api.skin.SkinAnimation;
 import com.habitrain.lottery.api.skin.SkinDefinition;
 import com.habitrain.lottery.api.skin.SkinEffects;
+import com.habitrain.lottery.api.skin.client.CustomSkinRenderPipeline;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.Util;
@@ -72,7 +73,8 @@ public final class SkinAnimationModels {
         // The cached wrapper is immutable and reads the clock per frame, so one instance
         // can be shared by every render of the same (skin, baked model) pair.
         return CACHE.computeIfAbsent(new CacheKey(definition.type(), definition.id(), model, animation),
-                key -> new AnimatedBakedModel(model, animation));
+                key -> new AnimatedBakedModel(model, animation,
+                        CustomSkinRenderPipeline.attributes(definition.type() + "/" + definition.id()).disableWardrobePreviewBob()));
     }
 
     /** Drops every cached wrapper; must run when models are (re)baked. */
@@ -85,39 +87,41 @@ public final class SkinAnimationModels {
         return (float) (Util.getMillis() / 50.0);
     }
 
-    private static ItemTransforms wrapTransforms(ItemTransforms base, SkinAnimation animation) {
+    private static ItemTransforms wrapTransforms(ItemTransforms base, SkinAnimation animation, boolean noBob) {
         return new ItemTransforms(
-                wrap(base.thirdPersonLeftHand, animation, SkinAnimation.Slot.HELD, 1.0F),
-                wrap(base.thirdPersonRightHand, animation, SkinAnimation.Slot.HELD, 1.0F),
-                wrap(base.firstPersonLeftHand, animation, SkinAnimation.Slot.HELD, 1.0F),
-                wrap(base.firstPersonRightHand, animation, SkinAnimation.Slot.HELD, 1.0F),
-                wrap(base.head, animation, SkinAnimation.Slot.HEAD, 1.0F),
-                wrap(base.gui, animation, SkinAnimation.Slot.GUI, 1.0F),
-                wrap(base.ground, animation, SkinAnimation.Slot.THROWN, animation.thrownSpinMultiplier()),
-                wrap(base.fixed, animation, SkinAnimation.Slot.FIXED, 1.0F));
+                wrap(base.thirdPersonLeftHand, animation, SkinAnimation.Slot.HELD, 1.0F, noBob),
+                wrap(base.thirdPersonRightHand, animation, SkinAnimation.Slot.HELD, 1.0F, noBob),
+                wrap(base.firstPersonLeftHand, animation, SkinAnimation.Slot.HELD, 1.0F, noBob),
+                wrap(base.firstPersonRightHand, animation, SkinAnimation.Slot.HELD, 1.0F, noBob),
+                wrap(base.head, animation, SkinAnimation.Slot.HEAD, 1.0F, noBob),
+                wrap(base.gui, animation, SkinAnimation.Slot.GUI, 1.0F, noBob),
+                wrap(base.ground, animation, SkinAnimation.Slot.THROWN, animation.thrownSpinMultiplier(), noBob),
+                wrap(base.fixed, animation, SkinAnimation.Slot.FIXED, 1.0F, noBob));
     }
 
     private static ItemTransform wrap(ItemTransform base, SkinAnimation animation,
-            SkinAnimation.Slot slot, float spinMultiplier) {
+            SkinAnimation.Slot slot, float spinMultiplier, boolean noBob) {
         if (base == null || !animation.animates(slot)) {
             // Untouched contexts keep the exact vanilla transform object, so an animation
             // scoped to e.g. THROWN cannot perturb hands or the GUI by a rounding error.
             return base;
         }
-        return new AnimatedItemTransform(base, animation, spinMultiplier);
+        return new AnimatedItemTransform(base, animation, spinMultiplier, noBob);
     }
 
     /** Identity for the same skin + baked model; {@link BakedModel} does not override equals. */
     private record CacheKey(String type, String id, BakedModel model, SkinAnimation animation) {
     }
 
-    private static final class AnimatedBakedModel implements BakedModel {
+    private static final class AnimatedBakedModel implements BakedModel, net.fabricmc.fabric.api.renderer.v1.model.WrapperBakedModel {
         private final BakedModel delegate;
         private final ItemTransforms transforms;
 
-        AnimatedBakedModel(BakedModel delegate, SkinAnimation animation) {
+        @Override public BakedModel getWrappedModel() { return delegate; }
+
+        AnimatedBakedModel(BakedModel delegate, SkinAnimation animation, boolean noBob) {
             this.delegate = delegate;
-            this.transforms = wrapTransforms(delegate.getTransforms(), animation);
+            this.transforms = wrapTransforms(delegate.getTransforms(), animation, noBob);
         }
 
         @Override
@@ -182,9 +186,12 @@ public final class SkinAnimationModels {
         private final boolean bob;
         private final boolean pulse;
 
-        AnimatedItemTransform(ItemTransform base, SkinAnimation animation, float spinMultiplier) {
+        private final boolean noBob;
+
+        AnimatedItemTransform(ItemTransform base, SkinAnimation animation, float spinMultiplier, boolean noBob) {
             super(base.rotation, base.translation, base.scale);
             this.animation = animation;
+            this.noBob = noBob;
             this.spinMultiplier = spinMultiplier;
             this.spin = animation.spinDegreesPerTick() != 0.0F && spinMultiplier != 0.0F;
             this.wobble = animation.wobbleDegrees() != 0.0F;
@@ -196,9 +203,7 @@ public final class SkinAnimationModels {
         public void apply(boolean leftHand, PoseStack poseStack) {
             double ticks = Util.getMillis() / 50.0;
             float offset = bobOffsetAt(ticks);
-            if (offset != 0.0F) {
-                // Compatibility contract: habitrain_skins 1.0.65 wraps this exact
-                // float translation inside apply to suppress bobbing in previews.
+            if (offset != 0.0F && !(noBob && CustomSkinRenderPipeline.renderingWardrobe())) {
                 poseStack.translate(0.0F, offset, 0.0F);
             }
             super.apply(leftHand, poseStack);

@@ -1,0 +1,5 @@
+accessWidener v2 named
+accessible method net/minecraft/server/players/StoredUserEntry getUser ()Ljava/lang/Object;
+accessible class net/minecraft/server/players/GameProfileCache$GameProfileInfo
+accessible field net/minecraft/server/players/GameProfileCache profilesByName Ljava/util/Map;
+accessible field net/minecraft/server/players/GameProfileCache profilesByUUID Ljava/util/Map;

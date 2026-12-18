@@ -18,7 +18,6 @@ import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.utils.RoleUtils;
 import pro.fazeclan.river.stupid_express.modifier.split_personality.cca.SkinSplitPersonalityComponent;
 
-import java.lang.reflect.Field;
 import java.util.UUID;
 
 /**
@@ -74,7 +73,6 @@ public final class DisguiseIdentityBridge {
         }
     }
 
-    private static final Field AMON_DISGUISE_FIELD = findAmonDisguiseField();
     private static final ThreadLocal<java.util.IdentityHashMap<net.minecraft.world.level.Level, java.util.Map<UUID, UUID>>> SERVER_EMBALMER_BATCH =
             new ThreadLocal<>();
 
@@ -89,16 +87,6 @@ public final class DisguiseIdentityBridge {
     /** Ends the single-tick server batch started by {@link #beginServerBatch()}. */
     public static void endServerBatch() {
         SERVER_EMBALMER_BATCH.remove();
-    }
-
-    private static Field findAmonDisguiseField() {
-        try {
-            Field f = AmonPlayerComponent.class.getDeclaredField("disguiseTarget");
-            f.setAccessible(true);
-            return f;
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
-            return null;
-        }
     }
 
     /**
@@ -166,19 +154,8 @@ public final class DisguiseIdentityBridge {
         if (skincrawler != null && skincrawler.stolenSkin != null) {
             return skincrawler.stolenSkin;
         }
-        if (AMON_DISGUISE_FIELD != null) {
-            AmonPlayerComponent amon = AmonPlayerComponent.KEY.getNullable(subject);
-            if (amon != null) {
-                try {
-                    Object raw = AMON_DISGUISE_FIELD.get(amon);
-                    if (raw instanceof UUID hostUuid) {
-                        return hostUuid;
-                    }
-                } catch (IllegalAccessException ignored) {
-                }
-            }
-        }
-        return null;
+        AmonPlayerComponent amon = AmonPlayerComponent.KEY.getNullable(subject);
+        return amon == null ? null : amon.getDisguiseTarget();
     }
 
     private static UUID resolveEmbalmerSwap(Player subject) {

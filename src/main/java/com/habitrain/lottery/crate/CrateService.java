@@ -1,6 +1,9 @@
 package com.habitrain.lottery.crate;
 
 import com.google.gson.Gson;
+import com.habitrain.lottery.api.bridge.LotteryPublicQueryAndSkinApi.CrateQuotaSnapshot;
+import com.habitrain.lottery.api.bridge.LotteryPublicQueryAndSkinApi.CratePoolSnapshot;
+import com.habitrain.lottery.api.bridge.LotteryPublicQueryAndSkinApi.ExtraRewardSnapshot;
 import com.habitrain.lottery.HabiLotteryMod;
 import com.habitrain.lottery.api.player.HabiSystemItemApi;
 import com.habitrain.lottery.api.skin.HabiSkinApi;
@@ -21,6 +24,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
+import java.util.Optional;
+import java.util.Objects;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -417,6 +422,49 @@ public final class CrateService {
                 WorldLotteryPaths.configFile(STATE_FILE), state, GSON, true, !usedBackup);
         if (written) usedBackup = false;
         return written;
+    }
+
+    private static CratePool lookupPool(String id) {
+        if (!ready || id == null) return null;
+        CratePool pool = state.crates.get(id);
+        return pool == null ? state.pools.get(id) : pool;
+    }
+
+    /** Keep both usage and pending reservations in the same synchronized view. */
+    public static synchronized List<CrateQuotaSnapshot> quotaSnapshot(String id) {
+        CratePool pool = lookupPool(id);
+        if (pool == null || pool.outputLimits == null) return List.of();
+        var today = LotteryDayClock.today();
+        List<CrateQuotaSnapshot> rows = new ArrayList<>();
+        pool.outputLimits.forEach((key, cap) -> {
+            if (cap == null || cap.limit < 0) return;
+            SkinQuality quality = SkinQuality.fromId(key);
+            if (!quality.id().equals(key)) return;
+            var progress = CrateOutputQuota.progress(state, id, quality, cap);
+            var start = java.time.LocalDate.parse(CrateOutputQuota.periodKey(today, cap.period));
+            var next = "monthly".equals(cap.period) ? start.plusMonths(1) : start.plusWeeks(1);
+            rows.add(new CrateQuotaSnapshot(id, key, (int) progress.remaining(), cap.limit,
+                    next.atStartOfDay(LotteryDayClock.zone()).toEpochSecond(), quality.color(), cap.period,
+                    progress.produced(), progress.reserved(), progress.used(), progress.percent(), progress.allows(0, 1)));
+        });
+        return List.copyOf(rows);
+    }
+
+    public static synchronized Optional<CratePoolSnapshot> poolSnapshot(String id) {
+        CratePool pool = lookupPool(id);
+        if (pool == null) return Optional.empty();
+        List<ExtraRewardSnapshot> extras = new ArrayList<>();
+        if (pool.extraRewards != null) {
+            for (var reward : pool.extraRewards) {
+                if (reward != null) extras.add(new ExtraRewardSnapshot(Objects.toString(reward.type, ""),
+                        Objects.toString(reward.cardKind, ""), reward.amount, reward.chance, reward.weight,
+                        reward.maxPerOpen));
+            }
+        }
+        return Optional.of(new CratePoolSnapshot(pool.enabled, pool.archived, Objects.toString(pool.name, ""),
+                Objects.toString(pool.description, ""), Objects.toString(pool.rewardMode, ""),
+                pool.skinDrawCount, pool.rollCount, pool.minimumSkinCount, pool.allowSameSkinInOneOpen,
+                pool.duplicateProtection, pool.customPool, extras));
     }
 
     public static synchronized String configJson() {

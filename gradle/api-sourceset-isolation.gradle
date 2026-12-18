@@ -1,0 +1,66 @@
+// Only inherit external dependencies. main.compileClasspath already includes api.output.
+sourceSets {
+    api {
+        compileClasspath += configurations.compileClasspath
+    }
+    main {
+        compileClasspath += sourceSets.api.output
+        runtimeClasspath += sourceSets.api.output
+    }
+    test {
+        compileClasspath += sourceSets.api.output
+        runtimeClasspath += sourceSets.api.output
+    }
+}
+
+tasks.named("jar", Jar) { from(sourceSets.api.output) }
+tasks.matching { it.name == "sourcesJar" }.configureEach { from(sourceSets.api.allSource) }
+
+def rawApi = tasks.register("apiRawJar", Jar) {
+    archiveClassifier.set("api-raw")
+    // This classifier has no Fabric entrypoint. Downstream Loom must still map its MC signatures.
+    manifest.attributes("Fabric-Loom-Remap": "true")
+    from(sourceSets.api.output)
+}
+
+// Use the same Loom task type as the main artifact, without nesting mod dependencies.
+def mappedApi = tasks.register("remapApiJar", remapApiTaskType) {
+    inputFile.set(rawApi.flatMap { it.archiveFile })
+    archiveClassifier.set("api")
+    addNestedDependencies.set(false)
+}
+
+tasks.named("assemble") { dependsOn(mappedApi) }
+def purity = tasks.register("verifyApiSourcePurity") {
+    group = "verification"
+    inputs.files(sourceSets.api.allJava)
+    doLast {
+        def forbidden = [".mixin.", ".internal.", "org.spongepowered.asm.mixin",
+                         "org.agmas.noellesroles.", "pro.fazeclan.river.stupid_express."]
+        sourceSets.api.allJava.each { source ->
+            def text = source.getText("UTF-8")
+            forbidden.each { token ->
+                if (text.contains(token)) throw new GradleException("Forbidden API reference in ${source}: ${token}")
+            }
+        }
+    }
+}
+def verifyArtifact = tasks.register("verifyApiJar") {
+    group = "verification"
+    def apiFile = mappedApi.flatMap { it.archiveFile }
+    inputs.file(apiFile)
+    doLast {
+        def artifact = apiFile.get().asFile
+        new java.util.jar.JarFile(artifact).withCloseable { jar ->
+            if (jar.manifest.mainAttributes.getValue("Fabric-Loom-Remap") != "true") {
+                throw new GradleException("Loom would skip remapping the API classifier")
+            }
+            def classes = jar.entries().findAll { it.name.endsWith(".class") }
+            if (!classes || classes.any { !it.name.startsWith("com/habitrain/lottery/") }
+                    || jar.entries().any { it.name.toLowerCase(Locale.ROOT).contains("mixin") }) {
+                throw new GradleException("Unexpected API jar contents in ${artifact.name}")
+            }
+        }
+    }
+}
+tasks.named("check") { dependsOn(purity, verifyArtifact) }

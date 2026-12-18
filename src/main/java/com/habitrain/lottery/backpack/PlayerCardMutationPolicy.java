@@ -8,10 +8,10 @@ import static com.habitrain.lottery.backpack.PlayerCardAdminModels.CardOperation
 
 /** Server-authoritative parsing and numeric rules for one-player card edits. */
 public final class PlayerCardMutationPolicy {
-    public static final int MAX_DELTA = 1_000;
+    public static final int MAX_DELTA = com.habitrain.lottery.api.player.HabiAssetPolicy.MAX_CARD_DELTA;
     /** Limit for a single SET request, not the stored balance. */
-    public static final int MAX_COUNT = 100_000;
-    public static final int MAX_BALANCE = Integer.MAX_VALUE;
+    public static final int MAX_COUNT = com.habitrain.lottery.api.player.HabiAssetPolicy.MAX_CARD_COUNT;
+    public static final int MAX_BALANCE = com.habitrain.lottery.api.player.HabiAssetPolicy.MAX_CARD_BALANCE;
 
     private PlayerCardMutationPolicy() {
     }
@@ -51,8 +51,6 @@ public final class PlayerCardMutationPolicy {
 
     /** Preserves reward-granted balances above the SET limit; overflow never mutates assets. */
     public static int addToBalance(int current, int delta) {
-        long target = (long) Math.max(0, current) + delta;
-        if (target > MAX_BALANCE) throw new IllegalArgumentException("角色卡余额溢出");
-        return (int) Math.max(0L, target);
+        return com.habitrain.lottery.api.player.HabiAssetPolicy.addToBalance(current, delta);
     }
 }

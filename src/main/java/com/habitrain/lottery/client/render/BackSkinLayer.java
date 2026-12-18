@@ -1,6 +1,7 @@
 package com.habitrain.lottery.client.render;
 
 import com.habitrain.lottery.api.skin.SkinItems;
+import com.habitrain.lottery.api.skin.client.CustomSkinRenderPipeline;
 import com.habitrain.lottery.client.BackSkinClient;
 import com.habitrain.lottery.client.SkinAnimationModels;
 import com.habitrain.lottery.client.SkinClient;
@@ -36,12 +37,17 @@ public final class BackSkinLayer extends RenderLayer<AbstractClientPlayer, Playe
         if (player.isInvisible() || player.isSpectator()
                 || (viewer != null && player.isInvisibleTo(viewer))) return;
         var skin = BackSkinClient.appearanceFor(player).orElse(null);
-        if (skin == null) return;
-        var model = SkinClient.bakedModel(skin.model());
-        if (model == null) return;
-        var stack = PREVIEW_CACHE.computeIfAbsent(skin.id(), id -> SkinItems.preview("back/" + id));
+        if (skin == null || CustomSkinRenderPipeline.HIDE_BACK.invoker().hide(player)) return;
+        var attrs = CustomSkinRenderPipeline.attributes("back/" + skin.id());
+        var renderer = CustomSkinRenderPipeline.backRenderer(skin);
         pose.pushPose();
         try {
+            pose.translate(attrs.backLayerOffsetX(), attrs.backLayerOffsetY(), attrs.backLayerOffsetZ());
+            if (renderer != null && renderer.render(getParentModel(), pose, buffers, light, player,
+                    limbSwing, limbSwingAmount, partialTick, ageInTicks, netHeadYaw, headPitch)) return;
+            var model = SkinClient.bakedModel(skin.model());
+            if (model == null) return;
+            var stack = PREVIEW_CACHE.computeIfAbsent(skin.id(), id -> SkinItems.preview("back/" + id));
             getParentModel().body.translateAndRotate(pose);
             // Torso centre (6 pixels down), just behind its rear surface (2 pixels).
             // FIXED in the extension's model JSON controls size, offset and orientation.

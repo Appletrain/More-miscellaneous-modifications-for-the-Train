@@ -1,7 +1,7 @@
 package com.habitrain.lottery.network;
 
 import com.google.gson.Gson;
-import com.habitrain.core.network.C2SRateLimiter;
+import com.habitrain.core.api.network.C2SRateLimiter;
 import com.habitrain.lottery.HabiLotteryMod;
 import com.habitrain.lottery.PlayerStateGate;
 import com.habitrain.lottery.card.CardUseService;

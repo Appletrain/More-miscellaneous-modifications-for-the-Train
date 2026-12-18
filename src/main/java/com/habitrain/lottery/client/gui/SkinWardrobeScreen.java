@@ -1,5 +1,7 @@
 package com.habitrain.lottery.client.gui;
 
+import com.habitrain.lottery.HabiLotteryMod;
+import com.habitrain.lottery.api.bridge.LotteryPublicQueryAndSkinApi;
 import com.habitrain.lottery.api.skin.HabiSkinApi;
 import com.habitrain.lottery.api.skin.SkinCardText;
 import com.habitrain.lottery.api.skin.SkinItems;
@@ -16,6 +18,7 @@ import io.wifi.starrailexpress.client.util.ClientKeyEdgeGuard;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
@@ -65,6 +68,8 @@ public final class SkinWardrobeScreen extends Screen {
     private int searchWellX, searchWellY, searchWellW, searchWellH;
     private int badgeX, badgeY, badgeW, badgeH;
     private ActionButton equip, previous, next, filterButton, sortButton, hats, reload, view, sound, closeButton, backButton;
+    private AbstractWidget extensionAction;
+    private ResourceLocation extensionSelection;
     private int typeIndex, page, filter;
     private boolean sortByName, received, initialized;
     /** The third-person model is the default preview; 2D keeps the flat skin icon. */
@@ -144,6 +149,8 @@ public final class SkinWardrobeScreen extends Screen {
         layout = WardrobeLayout.of(width, height);
         cards.clear();
         tabs.clear();
+        extensionAction = null;
+        extensionSelection = null;
 
         int x = layout.gridX();
         int totalW = layout.innerWidth();
@@ -520,6 +527,8 @@ public final class SkinWardrobeScreen extends Screen {
         sound.active = sound.visible && pendingId == null && pendingSoundId == null
                 && SkinClient.soundPreferencesReady() && ClientPlayNetworking.canSend(SkinNetwork.SoundRequest.TYPE);
         int actionWidth = layout.detailWidth() - 16;
+        updateExtensionAction(sound.visible || titles() || entry == null ? null
+                : ResourceLocation.tryBuild(HabiLotteryMod.MOD_ID, type() + "/" + entry.id()));
         if (sound.visible) {
             int equipW = Math.max(48, (actionWidth - 4) * 54 / 100);
             equip.setWidth(equipW);
@@ -527,6 +536,12 @@ public final class SkinWardrobeScreen extends Screen {
             sound.setWidth(actionWidth - equipW - 4);
             sound.chosen = SkinSoundPreferences.isEnabled(type(), entry.id());
             sound.setMessage(text(pendingSoundId != null ? "saving" : sound.chosen ? "sound.on" : "sound.off"));
+        } else if (extensionAction != null) {
+            int equipW = Math.max(40, (actionWidth - 4) / 2);
+            equip.setWidth(equipW);
+            extensionAction.setX(equip.getX() + equipW + 4);
+            extensionAction.setY(equip.getY());
+            extensionAction.setWidth(Math.max(40, actionWidth - equipW - 4));
         } else {
             equip.setWidth(actionWidth);
         }
@@ -563,6 +578,31 @@ public final class SkinWardrobeScreen extends Screen {
         }
 
         for (int i = 0; i < tabs.size(); i++) tabs.get(i).chosen = i == typeIndex;
+    }
+
+    /** Selection changes and screen rebuilds share this path. Sound has priority over extension actions. */
+    private void updateExtensionAction(ResourceLocation selection) {
+        if (Objects.equals(selection, extensionSelection)) return;
+        if (extensionAction != null) {
+            if (getFocused() == extensionAction) setFocused(null);
+            removeWidget(extensionAction);
+            extensionAction = null;
+        }
+        extensionSelection = selection;
+        if (selection == null) return;
+        var context = new LotteryPublicQueryAndSkinApi.WardrobePreviewContext(
+                selection, layout.right(), layout.bottom());
+        for (var factory : LotteryPublicQueryAndSkinApi.wardrobeWidgetFactories()) {
+            try {
+                var action = factory.apply(context);
+                if (action.isPresent()) {
+                    extensionAction = addRenderableWidget(action.get());
+                    return;
+                }
+            } catch (RuntimeException | LinkageError failure) {
+                HabiLotteryMod.LOGGER.warn("Wardrobe action unavailable for {}", selection, failure);
+            }
+        }
     }
 
     private void equipSelected() {
@@ -728,6 +768,11 @@ public final class SkinWardrobeScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        com.habitrain.lottery.api.skin.client.CustomSkinRenderPipeline.inWardrobe(
+                () -> renderWardrobe(g, mouseX, mouseY, delta));
+    }
+
+    private void renderWardrobe(GuiGraphics g, int mouseX, int mouseY, float delta) {
         // 1) 35% pure-black neutral dim backdrop (no native fullscreen blur)
         WardrobeChrome.drawBackdrop(g, width, height, openedAt);
 

@@ -1,5 +1,10 @@
 package com.habitrain.lottery.record;
 
+import io.wifi.starrailexpress.contract.economy.EconomyEvents;
+import io.wifi.starrailexpress.contract.economy.EconomyEvents.LedgerCategory;
+import io.wifi.starrailexpress.contract.economy.QuestEvents;
+import io.wifi.starrailexpress.contract.match.GameLifecycleEvents;
+
 import com.habitrain.core.api.match.MatchRollbackEvents;
 import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.api.SRERole;
@@ -63,7 +68,6 @@ public final class MatchDetailRecorder {
 
     private static volatile boolean registered = false;
     private static final Ledger LIVE_LEDGER = new Ledger(new LiveEventSink());
-    private static final ThreadLocal<Integer> INIT_SUPPRESS_DEPTH = ThreadLocal.withInitial(() -> 0);
 
     private MatchDetailRecorder() {
     }
@@ -73,6 +77,22 @@ public final class MatchDetailRecorder {
             return;
         }
         registered = true;
+        EconomyEvents.BALANCE_COMMITTED.register(EconomyEvents.PHASE_LEDGER_AUDIT, (ctx, delta, balance) -> {
+            if (!LIVE_LEDGER.isTracking()) return;
+            var player = ctx.player();
+            var world = SREGameWorldComponent.KEY.maybeGet(player.level()).orElse(null);
+            if (world == null || !world.isRunning()) return;
+            var id = player.getUUID();
+            String role = resolveRoleId(world, id);
+            if (role == null && LIVE_LEDGER.snapshot(id) == null) return;
+            LIVE_LEDGER.ensurePlayerIdentity(id, player.getName().getString(), role);
+            LIVE_LEDGER.committed(id, ctx.category(), delta, balance);
+        });
+        // A free purchase still counts. Only the balance event owns the debit.
+        EconomyEvents.PURCHASE_COMMITTED.register((ctx, price) -> LIVE_LEDGER.purchased(ctx.buyer().getUUID()));
+        QuestEvents.ROUND_QUEST.register((player, quest) -> LIVE_LEDGER.completed(player.getUUID(), quest, false));
+        QuestEvents.AFTER_MINIGAME.register((player, pos, reward, id) -> LIVE_LEDGER.completed(player.getUUID(), id, true));
+        GameLifecycleEvents.BEFORE_ROLE_RESET.register(MatchDetailRecorder::flushAndFreezeOnEndGame);
         OnGameStarted.EVENT.register(MatchDetailRecorder::onGameStarted);
         MatchRollbackEvents.SNAPSHOT.register((windowId, level) -> LIVE_LEDGER.captureCheckpoint(windowId));
         MatchRollbackEvents.RESTORE.register((windowId, level, restoredPlayers) ->
@@ -81,7 +101,6 @@ public final class MatchDetailRecorder {
     }
 
     public static void reset() {
-        INIT_SUPPRESS_DEPTH.remove();
         LIVE_LEDGER.reset();
     }
 
@@ -102,118 +121,6 @@ public final class MatchDetailRecorder {
             int balance = shop != null ? shop.balance : 0;
             LIVE_LEDGER.recordInitialBalance(player.getUUID(), player.getName().getString(), roleId, balance);
         }
-    }
-
-    public static void beginInitSuppress(Player player) {
-        if (player == null || player.level() == null || player.level().isClientSide) {
-            return;
-        }
-        INIT_SUPPRESS_DEPTH.set(INIT_SUPPRESS_DEPTH.get() + 1);
-    }
-
-    public static void endInitSuppress(Player player, int balanceAfterInit) {
-        if (player == null || player.level() == null || player.level().isClientSide) {
-            return;
-        }
-        int depth = INIT_SUPPRESS_DEPTH.get();
-        if (depth <= 1) {
-            INIT_SUPPRESS_DEPTH.remove();
-        } else {
-            INIT_SUPPRESS_DEPTH.set(depth - 1);
-        }
-        LIVE_LEDGER.syncSuppressedBalance(player.getUUID(), balanceAfterInit);
-    }
-
-    public static void pushReason(CoinReason reason) {
-        if (reason == null) {
-            return;
-        }
-        LIVE_LEDGER.pushSimple(reason);
-    }
-
-    public static void pushNaturalEconomy() {
-        pushReason(CoinReason.NATURAL_ECONOMY);
-    }
-
-    public static void popReason() {
-        LIVE_LEDGER.popSimple();
-    }
-
-    public static void beginTaskScope(Player player, String quest) {
-        if (player == null || player.level() == null || player.level().isClientSide) {
-            return;
-        }
-        LIVE_LEDGER.beginTaskScope(player.getUUID(), quest, false);
-    }
-
-    public static void endTaskScope(Player player, String quest) {
-        if (player == null || player.level() == null || player.level().isClientSide) {
-            return;
-        }
-        LIVE_LEDGER.endTaskScope(player.getUUID(), quest, true);
-    }
-
-    public static void beginMinigameTaskScope(ServerPlayer player, String minigameId) {
-        if (player == null || player.level() == null || player.level().isClientSide) {
-            return;
-        }
-        LIVE_LEDGER.beginTaskScope(player.getUUID(), minigameId, true);
-    }
-
-    public static void endMinigameTaskScope(ServerPlayer player, String minigameId, boolean completed) {
-        if (player == null || player.level() == null || player.level().isClientSide) {
-            return;
-        }
-        LIVE_LEDGER.endTaskScope(player.getUUID(), minigameId, completed);
-    }
-
-    public static void beginKillScope(Player victim, Player killer) {
-        if (victim == null || victim.level() == null || victim.level().isClientSide) {
-            return;
-        }
-        LIVE_LEDGER.beginKillScope(victim.getUUID(), killer != null ? killer.getUUID() : null);
-    }
-
-    public static void endKillScope(Player victim, Player killer) {
-        if (victim == null || victim.level() == null || victim.level().isClientSide) {
-            return;
-        }
-        LIVE_LEDGER.endKillScope(victim.getUUID(), killer != null ? killer.getUUID() : null);
-    }
-
-    public static void onStoreBuyRecorded(UUID buyerUuid, int price) {
-        if (buyerUuid == null || price < 0 || !LIVE_LEDGER.isTracking()) {
-            return;
-        }
-        LIVE_LEDGER.onStoreBuy(buyerUuid, price);
-    }
-
-    public static void onShopBalanceObserved(Player player, int currentBalance) {
-        if (player == null || player.level() == null || player.level().isClientSide) {
-            return;
-        }
-        if (INIT_SUPPRESS_DEPTH.get() > 0) {
-            LIVE_LEDGER.syncSuppressedBalance(player.getUUID(), currentBalance);
-            return;
-        }
-        if (!LIVE_LEDGER.isTracking()) {
-            return;
-        }
-        SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.maybeGet(player.level()).orElse(null);
-        if (gameWorld == null || !gameWorld.isRunning()) {
-            return;
-        }
-        if (SRE.REPLAY_MANAGER == null || SRE.REPLAY_MANAGER.currentReplayData == null) {
-            return;
-        }
-        String roleId = resolveRoleId(gameWorld, player.getUUID());
-        if (roleId == null && LIVE_LEDGER.snapshot(player.getUUID()) == null) return;
-        LIVE_LEDGER.ensurePlayerIdentity(
-                player.getUUID(),
-                player.getName().getString(),
-                roleId
-        );
-        LIVE_LEDGER.onBalanceObserved(player.getUUID(), currentBalance);
     }
 
     /**
@@ -675,6 +582,78 @@ public final class MatchDetailRecorder {
             }
         }
 
+        public void purchased(UUID id) {
+            if (tracking) accumulators.computeIfAbsent(id, PlayerAccumulator::new).shopBuyCount++;
+        }
+
+        public void completed(UUID id, String quest, boolean minigame) {
+            if (!tracking) return;
+            accumulators.computeIfAbsent(id, PlayerAccumulator::new).taskCount++;
+            emitCompleterTaskEvent(new TaskScopeFrame(id, quest, minigame), 0);
+        }
+
+        /** The committed delta already accounts for price changes, clamps and balance modifiers. */
+        public void committed(UUID id, LedgerCategory category, int delta, int balance) {
+            if (!tracking || id == null || delta == 0) return;
+            var acc = accumulators.computeIfAbsent(id, PlayerAccumulator::new);
+            lastBalance.put(id, balance);
+            acc.finalBalance = balance;
+            if (delta < 0) {
+                if (category == LedgerCategory.SHOP_PURCHASE) {
+                    acc.shopSpentCoins -= delta;
+                    emitAmount(id, "habitrain_lottery.records.event.shop_payment", "%1$s 在商店花费 %2$s 金币", -delta);
+                } else {
+                    acc.otherSpentCoins -= delta;
+                    switch (category) {
+                        case BANK_PASSBOOK_TRANSFER -> emitAmount(id, "habitrain_lottery.records.event.bank_out", "%1$s 通过存折转出 %2$s 金币", -delta);
+                        case THEFT_OR_ROBBERY -> emitAmount(id, "habitrain_lottery.records.event.theft_out", "%1$s 因偷窃或抢夺失去 %2$s 金币", -delta);
+                        case ADMIN_OR_REFUND -> emitAmount(id, "habitrain_lottery.records.event.adjustment_out", "%1$s 因调整扣除 %2$s 金币", -delta);
+                        default -> emitAmount(id, "habitrain_lottery.records.event.skill_coin_spend", "%1$s 因技能/职业效果消耗 %2$s 金币", -delta);
+                    }
+                }
+                return;
+            }
+            switch (category) {
+                case INITIAL_GRANT -> {
+                    acc.initialCoins += delta;
+                    emitAmount(id, "habitrain_lottery.records.event.initial_coin", "%1$s 获得初始资金 %2$s 金币", delta);
+                }
+                case QUEST_REWARD -> {
+                    acc.taskCoins += delta;
+                    emitAmount(id, "habitrain_lottery.records.event.quest_payment", "%1$s 获得任务奖励 %2$s 金币", delta);
+                }
+                case MINIGAME_REWARD -> {
+                    acc.taskCoins += delta;
+                    emitAmount(id, "habitrain_lottery.records.event.minigame_payment", "%1$s 获得小游戏奖励 %2$s 金币", delta);
+                }
+                case KILL_BOUNTY -> {
+                    acc.killAndPickupCoins += delta;
+                    emitAmount(id, "habitrain_lottery.records.event.kill_coin", "%1$s 通过击杀获得 %2$s 金币", delta);
+                }
+                case GOLD_INGOT_PICKUP -> applySimpleReasonDelta(id, acc, CoinReason.GOLD_PICKUP, delta);
+                case ROLE_PASSIVE_INCOME -> {
+                    acc.naturalCoins += delta;
+                    emitAmount(id, "habitrain_lottery.records.event.role_income", "%1$s 获得职业被动收入 %2$s 金币", delta);
+                }
+                case NATURAL_PASSIVE_INCOME -> applySimpleReasonDelta(id, acc, CoinReason.NATURAL_ECONOMY, delta);
+                case MODIFIER_EFFECT -> applySimpleReasonDelta(id, acc, CoinReason.MODIFIER_EFFECT, delta);
+                case BANK_PASSBOOK_TRANSFER -> {
+                    acc.otherGainCoins += delta;
+                    emitAmount(id, "habitrain_lottery.records.event.bank_in", "%1$s 通过存折转入 %2$s 金币", delta);
+                }
+                case THEFT_OR_ROBBERY -> {
+                    acc.otherGainCoins += delta;
+                    emitAmount(id, "habitrain_lottery.records.event.theft_in", "%1$s 通过偷窃或抢夺获得 %2$s 金币", delta);
+                }
+                case ADMIN_OR_REFUND -> {
+                    acc.otherGainCoins += delta;
+                    emitAmount(id, "habitrain_lottery.records.event.adjustment_in", "%1$s 通过调整或退款获得 %2$s 金币", delta);
+                }
+                case ROLE_SKILL_COST, SHOP_PURCHASE ->
+                        applySimpleReasonDelta(id, acc, CoinReason.SKILL_OR_MODIFIER, delta);
+            }
+        }
+
         public void onStoreBuy(UUID buyerId, int price) {
             if (!tracking || buyerId == null || price < 0) {
                 return;
@@ -720,47 +699,47 @@ public final class MatchDetailRecorder {
                 switch (reason) {
                     case NATURAL_ECONOMY -> {
                         acc.naturalCoins += delta;
-                        emitSimpleGain(playerId, "habitrain_lottery.records.event.natural_coin",
+                        emitAmount(playerId, "habitrain_lottery.records.event.natural_coin",
                                 "%1$s 通过自然经济获得 %2$s 金币", delta);
                     }
                     case PASSIVE_MAGNATE -> {
                         acc.naturalCoins += delta;
-                        emitSimpleGain(playerId, "habitrain_lottery.records.event.passive_magnate",
+                        emitAmount(playerId, "habitrain_lottery.records.event.passive_magnate",
                                 "%1$s 通过自然经济（富豪）获得 %2$s 金币", delta);
                     }
                     case PASSIVE_ACCOUNTANT -> {
                         acc.naturalCoins += delta;
-                        emitSimpleGain(playerId, "habitrain_lottery.records.event.passive_accountant",
+                        emitAmount(playerId, "habitrain_lottery.records.event.passive_accountant",
                                 "%1$s 通过自然经济（会计）获得 %2$s 金币", delta);
                     }
                     case PASSIVE_AVARICIOUS -> {
                         acc.naturalCoins += delta;
-                        emitSimpleGain(playerId, "habitrain_lottery.records.event.passive_avaricious",
+                        emitAmount(playerId, "habitrain_lottery.records.event.passive_avaricious",
                                 "%1$s 通过自然经济（聚财）获得 %2$s 金币", delta);
                     }
                     case BIG_EATER -> {
                         acc.otherGainCoins += delta;
-                        emitSimpleGain(playerId, "habitrain_lottery.records.event.big_eater_coin",
+                        emitAmount(playerId, "habitrain_lottery.records.event.big_eater_coin",
                                 "%1$s 通过词条「大胃王」获得 %2$s 金币", delta);
                     }
                     case STINGY_REFUND -> {
                         acc.otherGainCoins += delta;
-                        emitSimpleGain(playerId, "habitrain_lottery.records.event.stingy_refund",
+                        emitAmount(playerId, "habitrain_lottery.records.event.stingy_refund",
                                 "%1$s 通过词条「吝啬」返还 %2$s 金币", delta);
                     }
                     case MODIFIER_EFFECT -> {
                         acc.otherGainCoins += delta;
-                        emitSimpleGain(playerId, "habitrain_lottery.records.event.modifier_coin",
+                        emitAmount(playerId, "habitrain_lottery.records.event.modifier_coin",
                                 "%1$s 通过词条效果获得 %2$s 金币", delta);
                     }
                     case GOLD_PICKUP -> {
                         acc.killAndPickupCoins += delta;
-                        emitSimpleGain(playerId, "habitrain_lottery.records.event.gold_pickup",
+                        emitAmount(playerId, "habitrain_lottery.records.event.gold_pickup",
                                 "%1$s 通过拾取金币获得 %2$s 金币", delta);
                     }
                     case SKILL_OR_MODIFIER -> {
                         acc.otherGainCoins += delta;
-                        emitSimpleGain(playerId, "habitrain_lottery.records.event.skill_coin_gain",
+                        emitAmount(playerId, "habitrain_lottery.records.event.skill_coin_gain",
                                 "%1$s 通过技能/职业效果获得 %2$s 金币", delta);
                     }
                 }
@@ -778,7 +757,7 @@ public final class MatchDetailRecorder {
             }
         }
 
-        private void emitSimpleGain(UUID playerId, String key, String fallback, int amount) {
+        private void emitAmount(UUID playerId, String key, String fallback, int amount) {
             sink.emitHiddenEvent(
                     playerId,
                     MatchReplayEventFormatter.translatable(

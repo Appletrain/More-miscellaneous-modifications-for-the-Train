@@ -1,5 +1,13 @@
 package com.habitrain.lottery;
 
+import io.wifi.starrailexpress.contract.record.RoleCardProviderSpi;
+import io.wifi.starrailexpress.contract.combat.ProjectileImpactEvents;
+import io.wifi.starrailexpress.contract.economy.QuestEvents;
+import io.wifi.starrailexpress.progression.ProgressionDataManager;
+import io.wifi.starrailexpress.content.entity.GrenadeEntity;
+import com.habitrain.lottery.bridge.SkinEffectRuntime;
+import com.habitrain.lottery.daily.config.DailyTaskTracker;
+
 import com.habitrain.lottery.block.ModBlocks;
 import com.habitrain.lottery.bridge.SkinStateCoordinator;
 import com.habitrain.lottery.command.LotteryCommands;
@@ -45,6 +53,14 @@ public final class HabiLotteryMod implements ModInitializer {
 
         ModBlocks.register();
         CrateService.register();
+        com.habitrain.lottery.api.bridge.CrateConfigurationApi.install(
+                new com.habitrain.lottery.api.bridge.CrateConfigurationApi.Service() {
+                    public String configJson() { return CrateService.configJson(); }
+                    public boolean applyConfigJson(String json) { return CrateService.applyConfigJson(json); }
+                    public String configError() { return CrateService.configError(); }
+                });
+        com.habitrain.lottery.api.bridge.LotteryPublicQueryAndSkinApi.installBackend(
+                new com.habitrain.lottery.bridge.LotteryQueryBackend());
         // 每日任务改为世界级可配置任务（config/daily_tasks.json，Mod Menu「每日任务」页编辑）。
         // 默认配置里的 daily_login 延续旧「每日登录 160 绿苹果」，因此不再静态注册 DailyLoginRewardTask。
         com.habitrain.lottery.daily.config.DailyTaskTracker.register();
@@ -53,6 +69,17 @@ public final class HabiLotteryMod implements ModInitializer {
         com.habitrain.lottery.skin.SkinNetwork.register();
         com.habitrain.lottery.skin.BackSkinNetwork.register();
         LotteryNetwork.registerServer();
+        net.exmo.sre.record.MatchRecordStore.install(new com.habitrain.lottery.record.LotteryRecordProvider());
+        io.wifi.starrailexpress.contract.record.TitleProviderSpi.EVENT.register(new com.habitrain.lottery.bridge.LotteryTitleProvider());
+        RoleCardProviderSpi.EVENT.register(new com.habitrain.lottery.bridge.LotteryCardProvider());
+        QuestEvents.ROUND_QUEST.register(DailyTaskTracker::onQuestFinished);
+        QuestEvents.AFTER_MINIGAME.register((player, pos, reward, id) -> DailyTaskTracker.onQuestFinished(player, id));
+        ProgressionDataManager.ROUND_SETTLED.register(DailyTaskTracker::onRoundSettled);
+        ProjectileImpactEvents.GRENADE_EXPLODE.register((grenade, at) -> {
+            if (grenade instanceof GrenadeEntity && grenade.level() instanceof net.minecraft.server.level.ServerLevel level)
+                SkinEffectRuntime.dispatchImpact(level, grenade);
+        });
+        ProjectileImpactEvents.REPLACE_GRENADE_BURST.register(SkinEffectRuntime::replacesVanillaBurst);
         com.habitrain.lottery.record.MatchDetailRecorder.register();
         com.habitrain.lottery.network.MatchRecordNetwork.register();
         com.habitrain.lottery.network.SelfSelectAdminNetwork.register();

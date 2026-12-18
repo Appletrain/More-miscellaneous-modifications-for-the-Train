@@ -52,6 +52,8 @@ public final class WarehouseHoldKey {
     }
 
     public static void register() {
+        com.habitrain.core.api.client.input.ClientInputLockApi.registerInventoryFilter(
+                original -> () -> filterInventoryClick(original));
         if (registered) return;
         registered = true;
         // START：先于同一 tick 里的 handleKeybinds，轻按松开的那一 tick 就能打开背包。

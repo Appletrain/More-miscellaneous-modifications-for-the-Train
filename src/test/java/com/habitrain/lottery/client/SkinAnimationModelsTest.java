@@ -42,12 +42,12 @@ class SkinAnimationModelsTest {
 
     @Test void bobConvertsModelUnitsToBlocksAndKeepsPhasePastOldClockWrap() throws Exception {
         Class<?> transform = Class.forName(SkinAnimationModels.class.getName() + "$AnimatedItemTransform");
-        var constructor = transform.getDeclaredConstructor(ItemTransform.class, SkinAnimation.class, float.class);
+        var constructor = transform.getDeclaredConstructor(ItemTransform.class, SkinAnimation.class, float.class, boolean.class);
         constructor.setAccessible(true);
         var offset = transform.getDeclaredMethod("bobOffsetAt", double.class);
         offset.setAccessible(true);
         Object animated = constructor.newInstance(ItemTransform.NO_TRANSFORM,
-                SkinAnimation.builder().bob(0.6F, 80).build(), 1.0F);
+                SkinAnimation.builder().bob(0.6F, 80).build(), 1.0F, false);
         assertEquals(0.6 / 16.0, (float) offset.invoke(animated, 20.0), 0.00001);
         assertEquals(0.6 / 16.0, (float) offset.invoke(animated, 20_000_020.0), 0.00001);
     }

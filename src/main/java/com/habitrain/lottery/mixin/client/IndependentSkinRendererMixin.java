@@ -20,7 +20,10 @@ import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import com.habitrain.lottery.api.bridge.LotteryPublicQueryAndSkinApi;
+import com.habitrain.lottery.api.skin.client.CustomSkinRenderPipeline;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -35,8 +38,7 @@ public abstract class IndependentSkinRendererMixin {
             ThreadLocal.withInitial(ArrayList::new);
 
     @WrapMethod(
-            method = "renderStatic(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemDisplayContext;ZLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/world/level/Level;III)V",
-            require = 0
+            method = "renderStatic(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemDisplayContext;ZLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/world/level/Level;III)V"
     )
     private void habi$wrapRenderHolder(
             LivingEntity entity,
@@ -54,8 +56,9 @@ public abstract class IndependentSkinRendererMixin {
         stack.add(entity);
         int pushedIndex = stack.size() - 1;
         try {
-            original.call(entity, itemStack, displayContext, leftHand, poseStack,
-                    bufferSource, level, combinedLight, combinedOverlay, seed);
+            CustomSkinRenderPipeline.HOLDER.invoker().around(entity, itemStack, () ->
+                    original.call(entity, itemStack, displayContext, leftHand, poseStack,
+                            bufferSource, level, combinedLight, combinedOverlay, seed));
         } finally {
             while (stack.size() > pushedIndex) {
                 stack.remove(stack.size() - 1);
@@ -63,9 +66,31 @@ public abstract class IndependentSkinRendererMixin {
         }
     }
 
-    @ModifyVariable(method = "render", at = @At("HEAD"), argsOnly = true, ordinal = 0)
-    private BakedModel habi$skinModel(BakedModel model, ItemStack stack, ItemDisplayContext context,
-            boolean leftHand, PoseStack poses, MultiBufferSource buffers, int light, int overlay, BakedModel original) {
+    @WrapMethod(method = "render")
+    private void habi$render(ItemStack stack, ItemDisplayContext context, boolean left,
+            PoseStack poses, MultiBufferSource buffers, int light, int overlay, BakedModel originalModel,
+            Operation<Void> original) {
+        BakedModel model = habi$skinModel(originalModel, stack, context);
+        ItemRenderer renderer = (ItemRenderer) (Object) this;
+        var custom = LotteryPublicQueryAndSkinApi.getWeaponRenderer(SkinItems.entryOf(stack));
+        if (custom != null && custom.render(renderer, stack, context, left, poses, buffers, light, overlay, model)) return;
+        if (CustomSkinRenderPipeline.ITEM.invoker().render(renderer, stack, context, left, poses, buffers,
+                light, overlay, model)) return;
+        original.call(stack, context, left, poses, buffers, light, overlay, model);
+    }
+
+    @Inject(method = "render", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/resources/model/BakedModel;isCustomRenderer()Z"), cancellable = true)
+    private void habi$renderMesh(ItemStack stack, ItemDisplayContext context, boolean left, PoseStack poses,
+            MultiBufferSource buffers, int light, int overlay, BakedModel model, CallbackInfo ci) {
+        if (CustomSkinRenderPipeline.MESH.invoker().render(model, poses, buffers, light, overlay)) {
+            poses.popPose();
+            ci.cancel();
+        }
+    }
+
+    @Unique
+    private static BakedModel habi$skinModel(BakedModel model, ItemStack stack, ItemDisplayContext context) {
         boolean inHand = context == ItemDisplayContext.FIRST_PERSON_LEFT_HAND
                 || context == ItemDisplayContext.FIRST_PERSON_RIGHT_HAND
                 || context == ItemDisplayContext.THIRD_PERSON_LEFT_HAND

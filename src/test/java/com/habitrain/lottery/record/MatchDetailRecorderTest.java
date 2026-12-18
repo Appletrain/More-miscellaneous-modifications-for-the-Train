@@ -1,5 +1,7 @@
 package com.habitrain.lottery.record;
 
+import io.wifi.starrailexpress.contract.economy.EconomyEvents.LedgerCategory;
+
 import com.google.gson.JsonObject;
 import com.habitrain.lottery.network.MatchRecordNetwork;
 import net.exmo.sre.record.MatchRecord;
@@ -23,6 +25,43 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * and full record transfer.
  */
 class MatchDetailRecorderTest {
+    @Test
+    void committedLedgerReconcilesAllCategoriesAndFreePurchases() {
+        UUID id = UUID.randomUUID();
+        var sink = new RecordingSink();
+        var ledger = new MatchDetailRecorder.Ledger(sink);
+        ledger.beginTracking();
+        int balance = 0;
+        for (var category : LedgerCategory.values()) {
+            int delta = switch (category) {
+                case SHOP_PURCHASE, ROLE_SKILL_COST, BANK_PASSBOOK_TRANSFER, THEFT_OR_ROBBERY -> -3;
+                default -> 7;
+            };
+            balance += delta;
+            ledger.committed(id, category, delta, balance);
+        }
+        ledger.purchased(id);
+        ledger.purchased(id);
+        ledger.completed(id, "dance", false);
+        ledger.completed(id, "piano", true);
+        ledger.onBalanceObserved(id, balance);
+        ledger.stopTrackingOnly();
+        ledger.committed(id, LedgerCategory.ADMIN_OR_REFUND, -balance, 0);
+        var totals = ledger.snapshot(id);
+        assertEquals(13, LedgerCategory.values().length);
+        assertEquals(15, sink.events.size(), "One entry per mutation and one per completed task");
+        assertEquals(7, totals.initialCoins);
+        assertEquals(14, totals.naturalCoins);
+        assertEquals(2, totals.taskCount);
+        assertEquals(14, totals.taskCoins);
+        assertEquals(14, totals.killAndPickupCoins);
+        assertEquals(14, totals.otherGainCoins);
+        assertEquals(2, totals.shopBuyCount);
+        assertEquals(3, totals.shopSpentCoins);
+        assertEquals(9, totals.otherSpentCoins);
+        assertEquals(balance, totals.finalBalance);
+    }
+
 
     private static final class RecordingSink implements MatchDetailRecorder.EventSink {
         final List<String> events = new ArrayList<>();

@@ -7,7 +7,7 @@ import com.habitrain.lottery.mail.MailDraft;
 import com.habitrain.lottery.mail.MailReward;
 import com.habitrain.lottery.mail.MailService;
 import com.habitrain.lottery.mail.MailTargetParse;
-import com.habitrain.lottery.mixin.StoredUserEntryAccessor;
+import net.minecraft.server.players.GameProfileCache;
 import com.habitrain.lottery.storage.WorldLotteryPaths;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -249,7 +249,7 @@ public record MailComposeC2SPayload(
                 Path playerDataDir = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
                 Path lotteryPlayersDir = WorldLotteryPaths.playersDir();
                 Path mailboxDir = com.habitrain.lottery.storage.MetaFeaturePaths.mailDir();
-                Object profileCache = server.getProfileCache();
+                GameProfileCache profileCache = server.getProfileCache();
                 boolean submitted = MailDispatchExecutor.submit(() -> {
                     Map<UUID, String> allRecipients = new LinkedHashMap<>(seedRecipients);
                     try {
@@ -426,7 +426,7 @@ public record MailComposeC2SPayload(
         }
         try {
             for (var entry : server.getPlayerList().getWhiteList().getEntries()) {
-                GameProfile profile = (GameProfile) ((StoredUserEntryAccessor) entry).habitrain$getUser();
+                GameProfile profile = entry.getUser();
                 if (profile == null) {
                     continue;
                 }
@@ -454,7 +454,7 @@ public record MailComposeC2SPayload(
     private static void collectDiskKnownPlayers(
             Path playerDataDir,
             Path lotteryPlayersDir,
-            Object profileCache,
+            GameProfileCache profileCache,
             Map<UUID, String> players
     ) {
         try {
@@ -490,7 +490,7 @@ public record MailComposeC2SPayload(
         }
     }
 
-    private static String resolveCachedName(Object profileCache, UUID id) {
+    private static String resolveCachedName(GameProfileCache profileCache, UUID id) {
         return ProfileCacheLookup.lookupCachedNameFromCache(profileCache, id)
                 .orElseGet(() -> shortUuid(id));
     }

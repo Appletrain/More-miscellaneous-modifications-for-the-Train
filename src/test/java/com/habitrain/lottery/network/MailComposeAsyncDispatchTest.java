@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.server.players.GameProfileCache;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -47,34 +47,19 @@ class MailComposeAsyncDispatchTest {
      * Mock {@code GameProfileCache} whose {@code get(...)} methods throw immediately if called,
      * proving {@link ProfileCacheLookup} never triggers blocking Yggdrasil HTTPS lookups.
      */
-    static final class TrapProfileCache {
-        private final Map<String, TrapEntry> profilesByName = new ConcurrentHashMap<>();
-        private final Map<UUID, TrapEntry> profilesByUUID = new ConcurrentHashMap<>();
-
-        void put(GameProfile profile) {
-            TrapEntry entry = new TrapEntry(profile);
-            profilesByName.put(profile.getName().toLowerCase(java.util.Locale.ROOT), entry);
-            profilesByUUID.put(profile.getId(), entry);
+    static final class TrapProfileCache extends GameProfileCache {
+        TrapProfileCache(Path file) {
+            super(null, file.toFile());
         }
 
+        @Override
         public Optional<GameProfile> get(String name) {
             throw new AssertionError("Blocking GameProfileCache.get(String) MUST NOT be called!");
         }
 
+        @Override
         public Optional<GameProfile> get(UUID id) {
             throw new AssertionError("GameProfileCache.get(UUID) MUST NOT be called!");
-        }
-    }
-
-    static final class TrapEntry {
-        private final GameProfile profile;
-
-        TrapEntry(GameProfile profile) {
-            this.profile = profile;
-        }
-
-        public GameProfile getProfile() {
-            return profile;
         }
     }
 
@@ -142,9 +127,9 @@ class MailComposeAsyncDispatchTest {
 
     @Test
     void profileCacheLookupReadsInMemoryMapsWithoutCallingBlockingGet() {
-        TrapProfileCache cache = new TrapProfileCache();
+        TrapProfileCache cache = new TrapProfileCache(tempDir.resolve("profiles.json"));
         UUID aliceId = UUID.fromString("11111111-2222-3333-4444-555555555555");
-        cache.put(new GameProfile(aliceId, "AliceWonder"));
+        cache.add(new GameProfile(aliceId, "AliceWonder"));
 
         assertEquals(Optional.of(aliceId),
                 ProfileCacheLookup.lookupCachedUuidFromCache(cache, "alicewonder"));

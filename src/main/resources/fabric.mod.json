@@ -30,6 +30,7 @@
             "com.habitrain.lottery.client.ModMenuIntegration"
         ]
     },
+    "accessWidener": "habitrain_lottery.accesswidener",
     "mixins": [
         "habitrain_lottery.mixins.json",
         {
@@ -42,8 +43,8 @@
         "minecraft": "~1.21.1",
         "java": ">=21",
         "fabric-api": "*",
-        "starrailexpress": ">=5.0.0",
-        "habitrain_core": ">=2.1.1"
+        "starrailexpress": ">=5.1.0",
+        "habitrain_core": ">=2.2.0"
     },
     "suggests": {
         "modmenu": "*"
