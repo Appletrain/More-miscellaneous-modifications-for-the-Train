@@ -104,17 +104,16 @@ class MatchDetailRecordMixinsTargetTest {
         ClassNode murderMode = readJarClass(SRE_JAR, "io/wifi/starrailexpress/game/modes/SREMurderGameMode");
         MethodNode tick = findMethod(murderMode, "tickServerGameLoop");
         assertNotNull(tick, "tickServerGameLoop missing");
-        boolean callsAddToBalance = false;
+        int awards = 0;
         for (AbstractInsnNode insn : tick.instructions) {
             if (insn instanceof MethodInsnNode m
                     && "io/wifi/starrailexpress/cca/SREPlayerShopComponent".equals(m.owner)
-                    && "addToBalance".equals(m.name)
-                    && "(I)V".equals(m.desc)) {
-                callsAddToBalance = true;
-                break;
+                    && "award".equals(m.name)
+                    && "(ILio/wifi/starrailexpress/contract/economy/EconomyEvents$LedgerCategory;)V".equals(m.desc)) {
+                awards++;
             }
         }
-        assertTrue(callsAddToBalance, "tickServerGameLoop must invoke SREPlayerShopComponent#addToBalance(int)");
+        assertEquals(2, awards, "Both passive income branches must carry ledger categories");
     }
 
     @Test
