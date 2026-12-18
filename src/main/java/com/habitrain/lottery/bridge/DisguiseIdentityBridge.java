@@ -1,6 +1,6 @@
 package com.habitrain.lottery.bridge;
 
-import io.wifi.starrailexpress.SRE;
+import io.wifi.starrailexpress.api.role.RoleRuntime;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
@@ -98,7 +98,7 @@ public final class DisguiseIdentityBridge {
             return Resolution.self();
         }
         try {
-            if (SRE.isLobby) {
+            if (RoleRuntime.inLobby()) {
                 return Resolution.self();
             }
             SREGameWorldComponent game = SREGameWorldComponent.KEY.getNullable(subject.level());
@@ -264,7 +264,7 @@ public final class DisguiseIdentityBridge {
 
         private static boolean isLobby() {
             try {
-                return SRE.isLobby || io.wifi.starrailexpress.client.SREClient.isInLobby;
+                return RoleRuntime.inLobby() || io.wifi.starrailexpress.api.role.RoleClient.inLobby();
             } catch (RuntimeException | LinkageError ignored) {
                 return false;
             }
@@ -280,8 +280,7 @@ public final class DisguiseIdentityBridge {
 
         private static boolean isPsycho(net.minecraft.client.player.AbstractClientPlayer player) {
             try {
-                return io.wifi.starrailexpress.client.SREClient.PLAYER_PSYCHO_CACHE
-                        .getOrDefault(player.getUUID(), false);
+                return io.wifi.starrailexpress.api.role.RoleClient.psychoActive(player.getUUID());
             } catch (RuntimeException | LinkageError ignored) {
                 return false;
             }
@@ -289,7 +288,7 @@ public final class DisguiseIdentityBridge {
 
         private static boolean isConcealedByFixedSkin(net.minecraft.client.player.AbstractClientPlayer player) {
             try {
-                if (io.wifi.starrailexpress.client.SREClient.getLooseEndPenalty()) {
+                if (io.wifi.starrailexpress.api.role.RoleClient.getLooseEndPenalty()) {
                     return true;
                 }
                 if (player.level() != null
@@ -297,8 +296,8 @@ public final class DisguiseIdentityBridge {
                         || RoleUtils.isPlayerTheJob(player, SpecialGameModeRoles.SUPER_LOOSE_END))) {
                     return true;
                 }
-                if (io.wifi.starrailexpress.client.SREClient.gameComponent != null) {
-                    SRERole role = io.wifi.starrailexpress.client.SREClient.gameComponent.getRole(player.getUUID());
+                if (io.wifi.starrailexpress.api.role.RoleClient.game() != null) {
+                    SRERole role = io.wifi.starrailexpress.api.role.RoleClient.game().getRole(player.getUUID());
                     if (role != null) {
                         boolean slim = player.getSkin().model() == net.minecraft.client.resources.PlayerSkin.Model.SLIM;
                         if (role.getNormalSkin(player, slim) != null) {

@@ -6,7 +6,7 @@ import io.wifi.starrailexpress.contract.economy.QuestEvents;
 import io.wifi.starrailexpress.contract.match.GameLifecycleEvents;
 
 import com.habitrain.core.api.match.MatchRollbackEvents;
-import io.wifi.starrailexpress.SRE;
+import io.wifi.starrailexpress.api.role.RoleRuntime;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.replay.GameReplayData;
 import io.wifi.starrailexpress.api.replay.GameReplayManager;
@@ -114,8 +114,8 @@ public final class MatchDetailRecorder {
         for (ServerPlayer player : serverWorld.players()) {
             String roleId = resolveRoleId(gameWorld, player.getUUID());
             if (roleId == null) continue;
-            if (SRE.REPLAY_MANAGER != null) {
-                SRE.REPLAY_MANAGER.recordPlayerName(player);
+            if (RoleRuntime.replay() != null) {
+                RoleRuntime.replay().recordPlayerName(player);
             }
             SREPlayerShopComponent shop = SREPlayerShopComponent.KEY.maybeGet(player).orElse(null);
             int balance = shop != null ? shop.balance : 0;
@@ -203,15 +203,15 @@ public final class MatchDetailRecorder {
     private static final class LiveEventSink implements EventSink {
         @Override
         public void emitHiddenEvent(UUID playerId, Component text) {
-            if (text == null || SRE.REPLAY_MANAGER == null || SRE.REPLAY_MANAGER.currentReplayData == null) {
+            if (text == null || RoleRuntime.replay() == null || RoleRuntime.replay().currentReplayData == null) {
                 return;
             }
-            SRE.REPLAY_MANAGER.recordCustomEvent(text, true);
+            RoleRuntime.replay().recordCustomEvent(text, true);
         }
 
         @Override
         public Component formatPlayer(UUID playerId) {
-            GameReplayManager manager = SRE.REPLAY_MANAGER;
+            GameReplayManager manager = RoleRuntime.replay();
             GameReplayData data = manager != null ? manager.currentReplayData : null;
             return MatchReplayEventFormatter.formatPlayerWithRole(playerId, manager, data);
         }

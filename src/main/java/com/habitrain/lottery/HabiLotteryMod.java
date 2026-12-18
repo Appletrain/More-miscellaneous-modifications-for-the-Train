@@ -53,6 +53,7 @@ public final class HabiLotteryMod implements ModInitializer {
 
         ModBlocks.register();
         CrateService.register();
+        com.habitrain.lottery.api.bridge.LotteryOperations.install(new ServerLotteryOperations());
         com.habitrain.lottery.api.bridge.CrateConfigurationApi.install(
                 new com.habitrain.lottery.api.bridge.CrateConfigurationApi.Service() {
                     public String configJson() { return CrateService.configJson(); }

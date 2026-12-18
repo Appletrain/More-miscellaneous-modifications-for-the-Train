@@ -1,7 +1,7 @@
 package com.habitrain.lottery.client;
 
 import io.wifi.starrailexpress.SREClientConfig;
-import io.wifi.starrailexpress.client.SREClient;
+import io.wifi.starrailexpress.api.role.RoleClient;
 import io.wifi.starrailexpress.client.util.ClientKeyEdgeGuard;
 import io.wifi.starrailexpress.network.UpdateNameTagSelectedPayload;
 import net.exmo.sre.nametag.NameTagInventoryComponent;
@@ -25,23 +25,23 @@ public final class WardrobeExtras {
         }
         keybindRegistered = true;
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (SREClient.skinsKeybind == null || client == null || client.player == null || client.level == null) {
+            if (RoleClient.skinsKey() == null || client == null || client.player == null || client.level == null) {
                 SKINS_KEY_LATCH.reset();
                 return;
             }
-            if (SKINS_KEY_LATCH.consumeRisingEdge(client, SREClient.skinsKeybind) && client.screen == null) {
-                SKINS_KEY_LATCH.suppressUntilRelease(SREClient.skinsKeybind);
+            if (SKINS_KEY_LATCH.consumeRisingEdge(client, RoleClient.skinsKey()) && client.screen == null) {
+                SKINS_KEY_LATCH.suppressUntilRelease(RoleClient.skinsKey());
                 SkinClient.openWardrobe(client, null);
             }
         });
     }
 
     public static void suppressOpenKeyUntilRelease() {
-        SKINS_KEY_LATCH.suppressUntilRelease(SREClient.skinsKeybind);
+        SKINS_KEY_LATCH.suppressUntilRelease(RoleClient.skinsKey());
     }
 
     public static void drainKeyClicks() {
-        SKINS_KEY_LATCH.suppressUntilRelease(SREClient.skinsKeybind);
+        SKINS_KEY_LATCH.suppressUntilRelease(RoleClient.skinsKey());
     }
 
     public static List<String> titles() {
@@ -58,7 +58,7 @@ public final class WardrobeExtras {
     public static boolean canEquipTitle() { return ClientPlayNetworking.canSend(UpdateNameTagSelectedPayload.ID); }
 
     public static boolean matchesOpenKey(int key, int scan) {
-        return SREClient.skinsKeybind != null && SREClient.skinsKeybind.matches(key, scan);
+        return RoleClient.skinsKey() != null && RoleClient.skinsKey().matches(key, scan);
     }
 
     public static void equipTitle(String id) {

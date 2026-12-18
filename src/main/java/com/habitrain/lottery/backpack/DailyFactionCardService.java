@@ -42,6 +42,20 @@ public final class DailyFactionCardService {
                 - data.factionCardUsesToday);
     }
 
+    /** Use the normal day rollover and persist the deduction before returning it to the caller. */
+    public static int deduct(ServerPlayer player, int amount) {
+        if (player == null || amount <= 0) return 0;
+        var store = PlayerLotteryStore.get();
+        if (!store.isTakeoverActive()) return 0;
+        int deduction = Math.min(amount, remaining(player));
+        if (deduction <= 0) return 0;
+        boolean committed = store.applyToPlayerWithRollback(player.getUUID(), data -> {
+            long limit = (long) MAX_DAILY_USES + Math.clamp(data.factionCardBonusUsesToday, 0, MAX_BONUS_USES);
+            data.factionCardUsesToday = (int) Math.min(limit, (long) Math.max(0, data.factionCardUsesToday) + deduction);
+        });
+        return committed ? deduction : 0;
+    }
+
     /** Persist one extra use before its card is consumed. */
     public static boolean grantBonusUse(ServerPlayer player) {
         if (player == null) return false;

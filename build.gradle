@@ -115,7 +115,7 @@ dependencies {
     // Upstream already requires Cloth Config; its ConfigData type is needed by the hat controls.
     modCompileOnly("me.shedaniel.cloth:cloth-config-fabric:15.0.140") { transitive = false }
     modCompileOnly("org.agmas:star_rail_express:${project.sre_version}:api") { transitive = false }
-    modCompileOnly("org.agmas:star_rail_express:${project.sre_version}:legacy-api") { transitive = false }
+    modCompileOnly("org.agmas:star_rail_express:${project.sre_version}:role-api") { transitive = false }
     modCompileOnly("com.habitrain.core:habitrain_core:${project.core_version}:api") { transitive = false }
     modRuntimeOnly("org.agmas:star_rail_express:${project.sre_version}") { transitive = false }
     modRuntimeOnly("com.habitrain.core:habitrain_core:${project.core_version}") { transitive = false }
@@ -186,7 +186,6 @@ tasks.named("clean") {
 
 ext.remapApiTaskType = net.fabricmc.loom.task.RemapJarTask
 apply from: "gradle/api-sourceset-isolation.gradle"
-apply from: "gradle/legacy-api.gradle"
 
 tasks.register("stageTestRuntime", Sync) {
     dependsOn(tasks.named("testClasses"))
@@ -324,7 +323,6 @@ publishing {
         create("mavenJava", MavenPublication) {
             artifactId = project.archives_base_name
             artifact(tasks.named("remapApiJar"))
-            artifact(tasks.named("legacyApiJar"))
             artifact(remapJar) {
                 builtBy remapJar
             }

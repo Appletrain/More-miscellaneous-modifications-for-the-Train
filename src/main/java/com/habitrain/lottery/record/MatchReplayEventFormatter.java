@@ -2,7 +2,7 @@ package com.habitrain.lottery.record;
 
 import com.habitrain.core.api.TaskDefinition;
 import com.habitrain.core.api.TaskRegistry;
-import io.wifi.starrailexpress.SRE;
+import io.wifi.starrailexpress.api.role.RoleRuntime;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.replay.GameReplayData;
 import io.wifi.starrailexpress.api.replay.GameReplayManager;
@@ -162,8 +162,8 @@ public final class MatchReplayEventFormatter {
 
     private static String resolveCurrentRoleId(UUID playerId, GameReplayData replayData) {
         try {
-            if (SRE.SERVER != null) {
-                ServerLevel overworld = SRE.SERVER.getLevel(Level.OVERWORLD);
+            if (RoleRuntime.server() != null) {
+                ServerLevel overworld = RoleRuntime.server().getLevel(Level.OVERWORLD);
                 if (overworld != null) {
                     SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.maybeGet(overworld).orElse(null);
                     if (gameWorld != null) {

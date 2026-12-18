@@ -11,7 +11,7 @@ import io.wifi.starrailexpress.event.OnGameEnd;
 import io.wifi.starrailexpress.event.OnGameTrueStarted;
 import io.wifi.starrailexpress.event.OnPlayerDeathWithKiller;
 import io.wifi.starrailexpress.event.OnRevolverUsed;
-import io.wifi.starrailexpress.game.GameUtils;
+import io.wifi.starrailexpress.contract.match.PlayerParticipation;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -228,7 +228,7 @@ public final class DailyTaskTracker {
     public static void sampleSurvival(MinecraftServer server) {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             SRERole role = activeRole(player);
-            if (role == null || !GameUtils.isPlayerAliveAndSurvival(player)) continue;
+            if (role == null || !PlayerParticipation.isActive(player)) continue;
             recordCoalesced(player, DailyTaskEvent.inMatch(DailyTaskType.SURVIVE_TIME, 1,
                     DailyRoleFacts.id(role), DailyRoleFacts.faction(role), null));
         }
