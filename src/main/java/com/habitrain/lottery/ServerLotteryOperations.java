@@ -36,6 +36,9 @@ final class ServerLotteryOperations implements Service {
     }
 
     @Override public Map<String, Integer> inventory(UUID player) { return CrateService.inventory(player); }
+    @Override public java.util.Optional<Map<String, Integer>> readInventory(UUID player) {
+        return CrateService.readInventory(player);
+    }
     @Override public String crateItemId(String id) { return CrateService.crateItemId(id); }
     @Override public String keyItemId(String id) { return CrateService.keyItemId(id); }
 
@@ -72,7 +75,7 @@ final class ServerLotteryOperations implements Service {
 
     @Override public int skinCopies(UUID player, String type, String skin) {
         var store = PlayerLotteryStore.get();
-        if (player == null || store.isLoadFailed(player)) return -1;
+        if (player == null || !com.habitrain.lottery.storage.WorldLotteryPaths.ready() || store.isLoadFailed(player)) return -1;
         var data = store.getOrLoad(player);
         if (data == null || store.isLoadFailed(player)) return -1;
         var counts = data.ownedSkinCounts;

@@ -707,9 +707,17 @@ public final class CrateService {
     }
 
     public static synchronized Map<String, Integer> inventory(java.util.UUID uuid) {
-        if (!ready || uuid == null) return Map.of();
-        PlayerLotteryData data = PlayerLotteryStore.get().getOrLoad(uuid);
-        return data.systemItems == null ? Map.of() : Map.copyOf(data.systemItems);
+        return readInventory(uuid).orElseGet(Map::of);
+    }
+
+    public static synchronized java.util.Optional<Map<String, Integer>> readInventory(java.util.UUID uuid) {
+        var store = PlayerLotteryStore.get();
+        if (!ready || uuid == null || !WorldLotteryPaths.ready() || store.isLoadFailed(uuid)) {
+            return java.util.Optional.empty();
+        }
+        PlayerLotteryData data = store.getOrLoad(uuid);
+        if (data == null || store.isLoadFailed(uuid)) return java.util.Optional.empty();
+        return java.util.Optional.of(data.systemItems == null ? Map.of() : Map.copyOf(data.systemItems));
     }
 
     public static synchronized OpenResult open(ServerPlayer player, String crateId, String keyId) {

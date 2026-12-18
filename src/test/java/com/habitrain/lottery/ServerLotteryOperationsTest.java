@@ -17,6 +17,13 @@ class ServerLotteryOperationsTest {
     @TempDir Path temp;
     private final ServerLotteryOperations operations = new ServerLotteryOperations();
 
+    @Test void unavailableInventoryDoesNotLookLikeAnEmptyAccount() {
+        var player = UUID.randomUUID();
+        assertTrue(operations.readInventory(player).isEmpty());
+        assertEquals(java.util.Map.of(), operations.inventory(player));
+        assertEquals(-1, operations.skinCopies(player, "gun", "test"));
+    }
+
     @AfterEach void reset() {
         PlayerLotteryStore.get().reset();
         WorldLotteryPaths.clear();
