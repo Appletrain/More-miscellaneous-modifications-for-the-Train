@@ -1,7 +1,7 @@
 package com.habitrain.lottery.card;
 
-import com.habitrain.core.api.role.v2.RoleCatalogApi;
-import com.habitrain.core.api.role.v2.RoleKey;
+import com.habitrain.core.api.role.v3.RoleCatalogApi;
+import com.habitrain.core.api.role.v3.RoleKey;
 import com.habitrain.lottery.grant.LoginRewardService;
 import net.minecraft.resources.ResourceLocation;
 

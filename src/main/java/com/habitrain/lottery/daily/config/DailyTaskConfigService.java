@@ -220,7 +220,7 @@ public final class DailyTaskConfigService {
     private static List<RoleOption> roles() {
         List<RoleOption> out = new ArrayList<>();
         try {
-            Set<SRERole> visible = new HashSet<>(com.habitrain.core.api.role.v2.RoleVisibilityApi.filterVisible(TMMRoles.ROLES.values()));
+            Set<SRERole> visible = new HashSet<>(com.habitrain.core.api.role.v3.RoleVisibilityApi.filterVisible(TMMRoles.ROLES.values()));
             for (SRERole role : TMMRoles.ROLES.values()) {
                 String id = DailyRoleFacts.id(role);
                 if (id != null) out.add(new RoleOption(id, DailyRoleFacts.faction(role), visible.contains(role)));

@@ -44,6 +44,8 @@ public final class HabiLotteryClient implements ClientModInitializer {
             }
         });
         SkinRenderBridge.register();
+        io.wifi.starrailexpress.contract.client.RoleViewEvents.RENDER_PROJECTILE.register(
+                com.habitrain.lottery.api.skin.ProjectileSkinRendererRegistry::render);
         SkinClient.register();
         BackSkinClient.register();
         WarehouseHoldKey.register();

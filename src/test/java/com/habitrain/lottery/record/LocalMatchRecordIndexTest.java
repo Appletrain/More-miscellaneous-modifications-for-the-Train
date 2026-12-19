@@ -8,12 +8,15 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Pure unit test for newest-first + dedupe logic used by LocalMatchRecordStore index.
@@ -23,6 +26,47 @@ class LocalMatchRecordIndexTest {
 
     @TempDir
     Path temp;
+
+    @Test
+    void repeatedRepairKeepsTheOriginalIndexAndBackupButRereadsEveryEntity() throws Exception {
+        Path matches = Files.createDirectories(temp.resolve("records/matches"));
+        Path index = matches.resolveSibling("index.jsonl");
+        Path backup = matches.resolveSibling("index.jsonl.bak");
+        Path match = matches.resolve("one.json");
+        Files.writeString(match, GSON.toJson(summary("one", 100)));
+        assertTrue(LocalMatchRecordStore.repairIndex(temp));
+        String original = Files.readString(index);
+        FileTime mark = FileTime.fromMillis(1_600_000_000_000L);
+        Files.setLastModifiedTime(index, mark);
+        assertTrue(LocalMatchRecordStore.repairIndex(temp));
+        assertEquals(mark, Files.getLastModifiedTime(index));
+        assertFalse(Files.exists(backup));
+
+        Files.writeString(match, GSON.toJson(summary("one", 200)));
+        assertTrue(LocalMatchRecordStore.repairIndex(temp));
+        assertEquals(200, LocalMatchRecordStore.readAllSummariesNewestFirst(temp).getFirst().createdAt);
+        assertEquals(original, Files.readString(backup));
+    }
+
+    @Test
+    void interruptedRepairAndTrailingGarbageAlwaysRebuildFromEntities() throws Exception {
+        Path matches = Files.createDirectories(temp.resolve("records/matches"));
+        Path index = matches.resolveSibling("index.jsonl");
+        Files.writeString(matches.resolve("one.json"), GSON.toJson(summary("one", 100)));
+        assertTrue(LocalMatchRecordStore.repairIndex(temp));
+        String original = Files.readString(index);
+        for (String bad : List.of("", original.substring(0, original.length() - 2), original + "x", original.replace("100", "200"))) {
+            Files.writeString(index, bad);
+            assertTrue(LocalMatchRecordStore.repairIndex(temp));
+            assertEquals(original, Files.readString(index));
+        }
+        Files.delete(matches.resolve("one.json"));
+        assertTrue(LocalMatchRecordStore.repairIndex(temp));
+        assertEquals("", Files.readString(index));
+        Files.delete(index);
+        assertTrue(LocalMatchRecordStore.repairIndex(temp));
+        assertEquals("", Files.readString(index));
+    }
 
     @Test
     void newestFirstAndDedupe() throws Exception {

@@ -1,8 +1,8 @@
 package com.habitrain.lottery.client.gui;
 
-import com.habitrain.core.api.role.v2.EffectiveRole;
-import com.habitrain.core.api.role.v2.RoleCatalogApi;
-import com.habitrain.core.api.role.v2.RoleKey;
+import com.habitrain.core.api.role.v3.EffectiveRole;
+import com.habitrain.core.api.role.v3.RoleCatalogApi;
+import com.habitrain.core.api.role.v3.RoleKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.chat.Component;
 import net.minecraft.locale.Language;

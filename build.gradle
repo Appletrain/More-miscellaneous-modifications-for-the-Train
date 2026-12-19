@@ -250,8 +250,24 @@ def cleanupStagedTestRuntime = tasks.register("cleanupStagedTestRuntime") {
     }
 }
 
+// Vanilla registries must bootstrap before any headless tests attempt an unbootstrapped lookup.
+def skinInventoryTest = tasks.register("skinInventoryTest", Test) {
+    useJUnitPlatform()
+    dependsOn(tasks.named("stageTestRuntime"))
+    systemProperty 'java.io.tmpdir', stagedTestTempDir.absolutePath
+    doFirst { stagedTestTempDir.mkdirs() }
+    finalizedBy(cleanupStagedTestRuntime)
+    testClassesDirs = tasks.named("test").get().testClassesDirs
+    classpath = tasks.named("test").get().classpath
+    include("**/SkinInventoryFingerprintTest.class")
+}
+
+cleanupStagedTestRuntime.configure { mustRunAfter(tasks.named("test")) }
+
 tasks.named("test", Test).configure {
     useJUnitPlatform()
+    dependsOn(skinInventoryTest)
+    exclude("**/SkinInventoryFingerprintTest.class")
     systemProperty 'junit.jupiter.extensions.autodetection.enabled', 'true'
     systemProperty 'java.io.tmpdir', stagedTestTempDir.absolutePath
     binaryResultsDirectory.set(stagedTestBinaryResultsDir)

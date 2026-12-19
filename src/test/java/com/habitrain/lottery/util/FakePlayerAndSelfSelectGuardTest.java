@@ -1,7 +1,7 @@
 package com.habitrain.lottery.util;
 
-import com.habitrain.core.api.role.v2.RoleAssignmentProtectionApi;
-import com.habitrain.core.api.role.v2.definition.RoleCompatibilityProfile;
+import com.habitrain.core.api.role.v3.RoleAssignmentProtectionApi;
+import com.habitrain.core.api.role.v3.definition.RoleCompatibilityProfile;
 import com.habitrain.lottery.card.CardUseService;
 import com.habitrain.lottery.grant.SelfSelectRoleHook;
 import io.wifi.starrailexpress.api.NormalRole;

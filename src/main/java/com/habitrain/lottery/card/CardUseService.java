@@ -10,13 +10,13 @@ import com.habitrain.lottery.backpack.PlayerCardAdminService;
 import com.habitrain.lottery.backpack.FactionCardRoleTypes;
 import com.habitrain.lottery.backpack.LocalBackpackStore;
 import com.habitrain.lottery.backpack.LimitBreakCardService;
-import com.habitrain.core.api.role.v2.EffectiveRole;
-import com.habitrain.core.api.role.v2.QueryPurpose;
-import com.habitrain.core.api.role.v2.RoleCatalogApi;
-import com.habitrain.core.api.role.v2.RoleForceApi;
-import com.habitrain.core.api.role.v2.RoleKey;
-import com.habitrain.core.api.role.v2.RoleQuery;
-import com.habitrain.core.api.role.v2.definition.RoleCompatibilityProfile;
+import com.habitrain.core.api.role.v3.EffectiveRole;
+import com.habitrain.core.api.role.v3.QueryPurpose;
+import com.habitrain.core.api.role.v3.RoleCatalogApi;
+import com.habitrain.core.api.role.v3.RoleForceApi;
+import com.habitrain.core.api.role.v3.RoleKey;
+import com.habitrain.core.api.role.v3.RoleQuery;
+import com.habitrain.core.api.role.v3.definition.RoleCompatibilityProfile;
 import com.habitrain.lottery.network.CardUseMenuS2C;
 import com.habitrain.lottery.network.LotteryNetwork;
 import com.habitrain.lottery.storage.PlayerLotteryStore;
@@ -511,7 +511,7 @@ public final class CardUseService {
     }
 
     /**
-     * Card eligibility uses catalog flags so v2 ADD roles join the matching faction
+     * Card eligibility uses catalog flags so managed V3 roles join the matching faction
      * card. Vigilante is not civilian; killer-neutral is not generic neutral.
      */
     static boolean matchesCardFaction(FactionCardType type, SRERole role) {

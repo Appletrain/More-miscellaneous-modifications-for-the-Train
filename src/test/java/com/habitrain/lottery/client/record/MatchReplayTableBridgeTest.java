@@ -1,22 +1,12 @@
 package com.habitrain.lottery.client.record;
 
+import com.habitrain.core.api.client.replay.MatchReplayClientApi;
 import net.minecraft.client.gui.screens.Screen;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Verifies {@link MatchReplayTableBridge} state math, nearby-table sync against the pinned
- * {@code habitrain_core-2.0.40} baseline, and graceful degradation against an older core API.
- */
 class MatchReplayTableBridgeTest {
-
-    public static final class LegacyCoreApiStub {
-        public static Screen open(Screen parent, String matchId, boolean export) {
-            return parent;
-        }
-    }
-
     @Test
     void nearbyTableStateComputesClampedProgressAndFollowPresence() {
         var playing = new MatchReplayTableBridge.NearbyTableState(
@@ -38,12 +28,41 @@ class MatchReplayTableBridgeTest {
     }
 
     @Test
-    void bridgeSupportsNearbyTableOnCore240AndDegradesGracefullyWithoutMethods() {
-        assertFalse(MatchReplayTableBridge.resolveMethods(LegacyCoreApiStub.class).supportsNearbyTableSync());
-        assertTrue(MatchReplayTableBridge.supportsNearbyTableSync());
+    void unboundTableReturnsNoStateOrControls() {
         assertNull(MatchReplayTableBridge.pollNearbyTable());
         assertFalse(MatchReplayTableBridge.control("TOGGLE_PAUSE", 0.0, null, false));
         assertNull(MatchReplayTableBridge.openNearbyTableExport(null));
         assertNull(MatchReplayTableBridge.openNearbyTablePreview(null));
+    }
+
+    @Test
+    void nearbyTableAndControlsUseTheLiveCoreBridge() {
+        var uuid = java.util.UUID.randomUUID();
+        MatchReplayClientApi.installNearbyTableBridge(new MatchReplayClientApi.NearbyTableBridge() {
+            @Override public MatchReplayClientApi.NearbyTableInfo nearestActiveTable(double distance) {
+                assertEquals(16, distance);
+                return new MatchReplayClientApi.NearbyTableInfo(net.minecraft.core.BlockPos.ZERO,
+                        "round", "Express", 80, 100, 1, false, false, false, uuid, "Alice", true, false, 4);
+            }
+
+            @Override public boolean controlNearestTable(double distance, String action, double arg,
+                                                         java.util.UUID target, boolean flag) {
+                return distance == 16 && action.equals("follow") && uuid.equals(target) && flag;
+            }
+
+            @Override public Screen openNearbyTableExport(Screen parent, double distance) { return parent; }
+            @Override public Screen openNearbyTablePreview(Screen parent, double distance) { return parent; }
+        });
+        try {
+            var view = MatchReplayTableBridge.pollNearbyTable();
+            assertNotNull(view);
+            assertEquals("round", view.roundId());
+            assertEquals(uuid.toString(), view.followPlayerUuid());
+            assertEquals(0.8, view.progress());
+            assertTrue(MatchReplayTableBridge.control("follow", 0, uuid.toString(), true));
+        } finally {
+            MatchReplayClientApi.installNearbyTableBridge(null);
+        }
+        assertNull(MatchReplayTableBridge.pollNearbyTable());
     }
 }

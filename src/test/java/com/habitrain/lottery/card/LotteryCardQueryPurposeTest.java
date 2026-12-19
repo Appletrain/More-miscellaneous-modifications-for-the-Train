@@ -1,7 +1,7 @@
 package com.habitrain.lottery.card;
 
-import com.habitrain.core.api.role.v2.QueryPurpose;
-import com.habitrain.core.api.role.v2.RoleQuery;
+import com.habitrain.core.api.role.v3.QueryPurpose;
+import com.habitrain.core.api.role.v3.RoleQuery;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;

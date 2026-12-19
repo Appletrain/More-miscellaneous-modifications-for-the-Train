@@ -1,7 +1,7 @@
 package com.habitrain.lottery.grant;
 
-import com.habitrain.core.api.role.v2.RoleAssignmentProtectionApi;
-import com.habitrain.core.api.role.v2.RoleVisibilityApi;
+import com.habitrain.core.api.role.v3.RoleAssignmentProtectionApi;
+import com.habitrain.core.api.role.v3.RoleVisibilityApi;
 import com.habitrain.lottery.HabiLotteryMod;
 import com.habitrain.lottery.card.CardUseCooldowns;
 import com.habitrain.lottery.card.CardUseService;

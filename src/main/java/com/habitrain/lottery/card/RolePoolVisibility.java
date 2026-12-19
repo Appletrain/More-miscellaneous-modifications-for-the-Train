@@ -1,6 +1,6 @@
 package com.habitrain.lottery.card;
 
-import com.habitrain.core.api.role.v2.RoleVisibilityApi;
+import com.habitrain.core.api.role.v3.RoleVisibilityApi;
 import com.habitrain.lottery.HabiLotteryMod;
 import io.wifi.starrailexpress.api.SRERole;
 

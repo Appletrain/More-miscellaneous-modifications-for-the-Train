@@ -12,8 +12,10 @@ import net.exmo.sre.record.MatchRecordStore;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -294,11 +296,24 @@ public final class LocalMatchRecordStore {
     }
 
     private static boolean writeIndex(Path root, List<MatchRecord.Summary> summaries) {
+        return writeIndex(root, summaries, false);
+    }
+
+    private static boolean writeIndex(Path root, List<MatchRecord.Summary> summaries, boolean skipIdentical) {
         List<MatchRecord.Summary> ordered = new ArrayList<>(summaries);
         ordered.sort(Comparator.comparingLong(s -> s.createdAt));
         String body = ordered.stream().map(GSON::toJson).collect(Collectors.joining(System.lineSeparator()));
-        return AtomicJsonFiles.writeString(recordsIndex(root), body.isEmpty() ? body : body + System.lineSeparator(),
-                StandardCharsets.UTF_8, true, true);
+        byte[] bytes = (body.isEmpty() ? body : body + System.lineSeparator()).getBytes(StandardCharsets.UTF_8);
+        Path index = recordsIndex(root);
+        if (skipIdentical && Files.isRegularFile(index, LinkOption.NOFOLLOW_LINKS)) {
+            // Bound the read even if a damaged file is much larger than the rebuilt index.
+            try (var existing = Files.newInputStream(index)) {
+                if (Arrays.equals(bytes, existing.readNBytes(bytes.length + 1))) return true;
+            } catch (IOException ignored) {
+                // A failed comparison still goes through the normal durable repair path.
+            }
+        }
+        return AtomicJsonFiles.writeBytes(index, bytes, true, true);
     }
 
     /** Rebuild the derived index from intact record entities on world startup. */
@@ -329,7 +344,8 @@ public final class LocalMatchRecordStore {
             List<MatchRecord.Summary> drop = summaries.size() > MAX_RECORDS
                     ? summaries.subList(MAX_RECORDS, summaries.size())
                     : List.of();
-            if (!writeIndex(root, keep)) return false;
+            // Always commit a durable index before pruning older entities.
+            if (!writeIndex(root, keep, drop.isEmpty())) return false;
             deleteDroppedEntities(root, drop);
             return true;
         }

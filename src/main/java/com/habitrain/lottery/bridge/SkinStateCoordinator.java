@@ -1,12 +1,16 @@
 package com.habitrain.lottery.bridge;
 
 import com.habitrain.lottery.api.player.HabiSkinPlayerApi;
+import com.habitrain.lottery.skin.SkinComponents;
 import com.habitrain.lottery.skin.SkinNetwork;
 import com.habitrain.lottery.storage.PlayerLotteryStore;
 import com.habitrain.lottery.storage.SkinTypeKeys;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.core.NonNullList;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.HashMap;
@@ -18,6 +22,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** World JSON is authoritative. Vanilla inventory networking transports equipped models. */
 public final class SkinStateCoordinator {
     private static final AtomicBoolean REGISTERED = new AtomicBoolean();
+    private static final boolean LEGACY_SCAN = Boolean.getBoolean("habitrain.perf.skin.legacy");
+    private static final boolean MEASURE = Boolean.getBoolean("habitrain.perf.skin");
     /**
      * Per-player fingerprint of the last inventory the mirror inspected after applying
      * equipped skins ({@code I-17}). Only recorded once {@link PlayerLotteryStore}
@@ -31,20 +37,39 @@ public final class SkinStateCoordinator {
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             var store = PlayerLotteryStore.get();
             if (!store.isTakeoverActive()) return;
+            long start = MEASURE ? System.nanoTime() : 0;
+            int players = 0, slots = 0, applications = 0, recomputations = 0, changes = 0;
             DisguiseIdentityBridge.beginServerBatch();
             try {
                 for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                     if (player == null || store.isLoadFailed(player.getUUID())) continue;
+                    if (MEASURE) {
+                        players++;
+                        slots += player.getInventory().getContainerSize();
+                    }
                     long before = fingerprint(player);
                     Long previous = LAST_INVENTORY.get(player.getUUID());
                     if (previous != null && previous == before) continue;
                     int changed = InventorySkinApplier.applyAllEquipped(player, null);
+                    if (MEASURE) {
+                        applications++;
+                        changes += changed;
+                    }
                     if (!store.isLoadFailed(player.getUUID())) {
+                        if (MEASURE && changed > 0) {
+                            recomputations++;
+                            slots += player.getInventory().getContainerSize();
+                        }
                         LAST_INVENTORY.put(player.getUUID(), changed > 0 ? fingerprint(player) : before);
                     }
                 }
             } finally {
                 DisguiseIdentityBridge.endServerBatch();
+            }
+            if (MEASURE) {
+                com.habitrain.lottery.HabiLotteryMod.LOGGER.info(
+                        "[SkinScan] tick={} players={} fingerprintSlots={} applications={} recomputations={} changedStacks={} ns={}",
+                        server.getTickCount(), players, slots, applications, recomputations, changes, System.nanoTime() - start);
             }
         });
     }
@@ -54,23 +79,45 @@ public final class SkinStateCoordinator {
      * their contents must count as a change, hence the positional mix.
      */
     private static long fingerprint(ServerPlayer player) {
+        return fingerprint(player.getInventory(), DisguiseIdentityBridge.resolveServer(player));
+    }
+
+    static long fingerprint(Inventory inventory, DisguiseIdentityBridge.Resolution identity) {
         long hash = 1125899906842597L;
-        DisguiseIdentityBridge.Resolution identity = DisguiseIdentityBridge.resolveServer(player);
         hash = hash * 31 + identity.kind().ordinal();
         hash = hash * 31 + (identity.psychoMode() ? 1 : 0);
         hash = hash * 31 + Objects.hashCode(identity.targetUuid());
-        int size = player.getInventory().getContainerSize();
+        int size = inventory.getContainerSize();
         hash = hash * 31 + size;
-        for (int i = 0; i < size; i++) {
-            ItemStack stack = player.getInventory().getItem(i);
-            hash = hash * 31 + i;
-            if (stack == null || stack.isEmpty()) continue;
-            hash = hash * 31 + net.minecraft.world.item.Item.getId(stack.getItem());
-            hash = hash * 31 + stack.getCount();
-            hash = hash * 31 + Objects.hashCode(stack.get(com.habitrain.lottery.skin.SkinComponents.SKIN));
-            hash = hash * 31 + Objects.hashCode(stack.get(com.habitrain.lottery.skin.SkinComponents.CUSTOM_SOUND));
+        // 1.21.1 Inventory.getItem allocates a compartment iterator for each individual slot.
+        if (!LEGACY_SCAN && standardLayout(inventory, size)) {
+            hash = mixPartition(hash, inventory.items, 0);
+            hash = mixPartition(hash, inventory.armor, Inventory.INVENTORY_SIZE);
+            return mixPartition(hash, inventory.offhand, Inventory.SLOT_OFFHAND);
         }
+        for (int i = 0; i < size; i++) hash = mixSlot(hash, i, inventory.getItem(i));
         return hash;
+    }
+
+    private static boolean standardLayout(Inventory inventory, int size) {
+        return inventory.getClass() == Inventory.class && size == Inventory.SLOT_OFFHAND + 1
+                && inventory.items.getClass() == NonNullList.class && inventory.items.size() == Inventory.INVENTORY_SIZE
+                && inventory.armor.getClass() == NonNullList.class && inventory.armor.size() == 4
+                && inventory.offhand.getClass() == NonNullList.class && inventory.offhand.size() == 1;
+    }
+
+    private static long mixPartition(long hash, NonNullList<ItemStack> partition, int base) {
+        for (int i = 0; i < partition.size(); i++) hash = mixSlot(hash, base + i, partition.get(i));
+        return hash;
+    }
+
+    private static long mixSlot(long hash, int index, ItemStack stack) {
+        hash = hash * 31 + index;
+        if (stack == null || stack.isEmpty()) return hash;
+        hash = hash * 31 + Item.getId(stack.getItem());
+        hash = hash * 31 + stack.getCount();
+        hash = hash * 31 + Objects.hashCode(stack.get(SkinComponents.SKIN));
+        return hash * 31 + Objects.hashCode(stack.get(SkinComponents.CUSTOM_SOUND));
     }
 
     /** Drops the cached fingerprint, e.g. on disconnect, so the next tick rescans. */

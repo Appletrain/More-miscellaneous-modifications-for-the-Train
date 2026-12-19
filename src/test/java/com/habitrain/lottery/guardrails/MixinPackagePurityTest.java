@@ -67,7 +67,7 @@ class MixinPackagePurityTest {
             for (MethodNode method : node.methods) {
                 for (var insn = method.instructions.getFirst(); insn != null; insn = insn.getNext()) {
                     if (insn instanceof MethodInsnNode call
-                            && "com/habitrain/core/api/role/v2/RoleVisibilityApi".equals(call.owner)
+                            && "com/habitrain/core/api/role/v3/RoleVisibilityApi".equals(call.owner)
                             && "filterVisible".equals(call.name)) {
                         callsPublicApi = true;
                         break;
