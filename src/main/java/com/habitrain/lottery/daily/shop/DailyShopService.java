@@ -318,10 +318,10 @@ public final class DailyShopService {
 
         if (online != null) {
             online.sendSystemMessage(Component.translatable(
-                    "message.habitrain_lottery.shop.bought", item.title));
+                    "message.habitrain_lottery.shop.bought", item.title), true);
             for (String title : newlyGrantedTitles) {
                 online.sendSystemMessage(Component.translatable(
-                        "message.habitrain_lottery.shop.granted_title", title));
+                        "message.habitrain_lottery.shop.granted_title", title), true);
             }
             HabiLotteryMod.LOGGER.info("{} bought shop item {} for {} green apples",
                     online.getGameProfile().getName(), item.id, item.price);

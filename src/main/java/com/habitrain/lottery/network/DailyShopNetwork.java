@@ -123,19 +123,19 @@ public final class DailyShopNetwork {
             if (LotteryNetwork.rateLimited(player, "daily_shop_buy", 350)) {
                 // Still answer so the button leaves "buying…"; a second slot keeps a flood from buying boards.
                 if (!LotteryNetwork.rateLimited(player, "daily_shop_buy_reply", 1000)) {
-                    player.sendSystemMessage(Component.translatable("message.habitrain_lottery.shop.rate_limited"));
+                    player.sendSystemMessage(Component.translatable("message.habitrain_lottery.shop.rate_limited"), true);
                     LotteryNetwork.sendDailyTaskSnapshot(player, false, payload.itemId());
                 }
                 return;
             }
             if (PlayerStateGate.spectatorRestOrDead(player)) {
-                player.sendSystemMessage(PlayerStateGate.actionBlockedComponent());
+                player.sendSystemMessage(PlayerStateGate.actionBlockedComponent(), true);
                 LotteryNetwork.sendDailyTaskSnapshot(player, false, payload.itemId());
                 return;
             }
             String result = DailyShopService.buy(player, payload.itemId(), payload.price());
             if (!"ok".equals(result)) {
-                player.sendSystemMessage(failComponent(result));
+                player.sendSystemMessage(failComponent(result), true);
             }
             // Always answer with a fresh board: its receipt clears the client's pending state and shows the new balance.
             LotteryNetwork.sendDailyTaskSnapshot(player, false, payload.itemId());

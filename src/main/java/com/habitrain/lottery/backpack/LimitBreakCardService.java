@@ -21,7 +21,7 @@ public final class LimitBreakCardService {
         }
         player.sendSystemMessage(Component.translatable(
                 "message.habitrain_lottery.limit_break.used",
-                DailyFactionCardService.remaining(player)));
+                DailyFactionCardService.remaining(player)), true);
         return true;
     }
 }

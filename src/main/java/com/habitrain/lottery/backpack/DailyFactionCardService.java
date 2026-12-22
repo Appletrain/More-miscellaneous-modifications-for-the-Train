@@ -134,7 +134,7 @@ public final class DailyFactionCardService {
             return false;
         }
         player.sendSystemMessage(Component.translatable(
-                "message.habitrain_lottery.card.remaining_today", remaining(player)));
+                "message.habitrain_lottery.card.remaining_today", remaining(player)), true);
         return true;
     }
 

@@ -127,7 +127,7 @@ public final class CardUseService {
             if (!PlayerLotteryStore.get().isTakeoverActive() || rejectIfNotLobby(player)) return;
             if (LIMIT_BREAK_KEY.equals(questKey) && "bonus".equals(mode)) {
                 if (!LimitBreakCardService.useFromBackpack(player)) {
-                    player.sendSystemMessage(Component.translatable("message.habitrain_lottery.limit_break.use_failed"));
+                    player.sendSystemMessage(Component.translatable("message.habitrain_lottery.limit_break.use_failed"), true);
                 } else {
                     com.habitrain.lottery.daily.config.DailyTaskTracker.onCardUsed(player, LIMIT_BREAK_KEY);
                 }
@@ -141,7 +141,7 @@ public final class CardUseService {
         } catch (Throwable t) {
             HabiLotteryMod.LOGGER.warn("Card use confirm failed for {}", player.getUUID(), t);
             player.sendSystemMessage(Component.translatable(
-                    "message.habitrain_lottery.card.use_error", String.valueOf(t.getMessage())));
+                    "message.habitrain_lottery.card.use_error", String.valueOf(t.getMessage())), true);
         }
     }
 
@@ -156,28 +156,28 @@ public final class CardUseService {
         UUID uuid = player.getUUID();
         PlayerLotteryStore store = PlayerLotteryStore.get();
         if (!store.isTakeoverActive() || store.isLoadFailed(uuid) || store.isFlushDeferred()) {
-            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.card.storage_unavailable"));
+            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.card.storage_unavailable"), true);
             return false;
         }
         if (rejectIfNotLobby(player)) {
             return false;
         }
         if (LocalBackpackStore.loadResult(uuid).corrupt()) {
-            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.card.storage_corrupt"));
+            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.card.storage_corrupt"), true);
             return false;
         }
         if (SelfSelectForces.has(uuid) || ActiveCardForces.get(uuid) != null || isRoleForceQueued(uuid)
                 || CardActivationJournal.hasPending(uuid)) {
-            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.card.already_active"));
+            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.card.already_active"), true);
             return false;
         }
         int cooldown = CardUseCooldowns.remainingMatches(uuid);
         if (cooldown > 0) {
-            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.card.cooldown", cooldown));
+            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.card.cooldown", cooldown), true);
             return false;
         }
         if (DailyFactionCardService.hasReachedLimit(player)) {
-            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.card.daily_limit_reached"));
+            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.card.daily_limit_reached"), true);
             return false;
         }
         return true;
@@ -200,12 +200,12 @@ public final class CardUseService {
             return;
         }
         if (BackpackManager.getCardCount(player, type) < 1) {
-            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.card.insufficient"));
+            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.card.insufficient"), true);
             return;
         }
         boolean ok = BackpackManager.activateCard(player, type);
         if (!ok) {
-            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.card.use_failed"));
+            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.card.use_failed"), true);
         }
         // Success path (record/daily-use/persist) is handled by BackpackManagerMixin;
         // DailyTaskTracker.onCardUsed fires at match confirmation / draft offer (N-07).
@@ -224,7 +224,6 @@ public final class CardUseService {
         LocalBackpackStore.syncCommitted(player);
         Component message = Component.translatable("message.sre.progression.faction_card_activated",
                 Component.translatable(type.displayName));
-        player.sendSystemMessage(message);
         player.displayClientMessage(message, true);
         return true;
     }
@@ -234,34 +233,34 @@ public final class CardUseService {
         UUID uuid = player.getUUID();
         if (SelfSelectForces.has(uuid) || ActiveCardForces.get(uuid) != null || isRoleForceQueued(uuid)
                 || CardActivationJournal.hasPending(uuid)) {
-            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.self_select.already_active"));
+            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.self_select.already_active"), true);
             return;
         }
         int cooldown = CardUseCooldowns.remainingMatches(uuid);
         if (cooldown > 0) {
-            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.self_select.cooldown", cooldown));
+            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.self_select.cooldown", cooldown), true);
             return;
         }
         if (DailySelfSelectService.remaining(uuid) <= 0) {
-            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.self_select.daily_limit_reached"));
+            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.self_select.daily_limit_reached"), true);
             return;
         }
         ResourceLocation requestedRole = ResourceLocation.tryParse(roleId);
         if (requestedRole != null && !SelfSelectRoleConfigService.isAllowed(requestedRole)) {
-            player.sendSystemMessage(Component.translatable("screen.habitrain_lottery.self_select.role_blocked"));
+            player.sendSystemMessage(Component.translatable("screen.habitrain_lottery.self_select.role_blocked"), true);
             return;
         }
         SRERole role = resolveCandidate(FactionCardType.NONE, roleId);
         if (role == null || SelfSelectForces.isRoleTaken(role.identifier())) {
-            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.self_select.role_unavailable"));
+            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.self_select.role_unavailable"), true);
             return;
         }
         if (!consumeSelfSelect(uuid, role.identifier())) {
-            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.self_select.consume_failed"));
+            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.self_select.consume_failed"), true);
             return;
         }
         player.sendSystemMessage(Component.translatable(
-                "message.habitrain_lottery.self_select.selected", role.getName()));
+                "message.habitrain_lottery.self_select.selected", role.getName()), true);
     }
 
     /** Called only after the server has resolved and validated the chosen role. */
@@ -497,7 +496,7 @@ public final class CardUseService {
             return true;
         }
         if (PlayerStateGate.spectatorRestOrDead(player) || isGameRunning(player)) {
-            player.sendSystemMessage(CardUseGates.rejectComponent());
+            player.sendSystemMessage(CardUseGates.rejectComponent(), true);
             return true;
         }
         return false;

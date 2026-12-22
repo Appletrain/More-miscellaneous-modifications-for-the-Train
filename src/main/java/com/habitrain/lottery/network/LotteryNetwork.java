@@ -92,15 +92,15 @@ public final class LotteryNetwork {
                     if (player == null || player.hasDisconnected()) return;
                     if (rateLimited(player, "daily_task_claim", 350)) return;
                     if (PlayerStateGate.spectatorRestOrDead(player)) {
-                        player.sendSystemMessage(PlayerStateGate.actionBlockedComponent());
+                        player.sendSystemMessage(PlayerStateGate.actionBlockedComponent(), true);
                         sendDailyTaskSnapshot(player, false);
                         return;
                     }
                     ResourceLocation id = ResourceLocation.tryParse(payload.taskId());
                     if (id != null && com.habitrain.lottery.api.daily.HabiDailyTaskApi.claim(player, id)) {
-                        player.sendSystemMessage(Component.translatable("message.habitrain_lottery.daily.claimed"));
+                        player.sendSystemMessage(Component.translatable("message.habitrain_lottery.daily.claimed"), true);
                     } else {
-                        player.sendSystemMessage(Component.translatable("message.habitrain_lottery.daily.claim_failed"));
+                        player.sendSystemMessage(Component.translatable("message.habitrain_lottery.daily.claim_failed"), true);
                         sendDailyTaskSnapshot(player, false);
                     }
                 }));
@@ -150,7 +150,7 @@ public final class LotteryNetwork {
                     ServerPlayer player = context.player();
                     if (player == null || player.hasDisconnected()) return;
                     if (rateLimited(player, "mail_compose", 2000)) {
-                        player.sendSystemMessage(Component.translatable("message.habitrain_lottery.mail.rate_limited"));
+                        player.sendSystemMessage(Component.translatable("message.habitrain_lottery.mail.rate_limited"), true);
                         return;
                     }
                     MailComposeC2SPayload.handle(player, payload);
@@ -162,7 +162,7 @@ public final class LotteryNetwork {
                         return;
                     }
                     if (PlayerStateGate.spectatorRestOrDead(player)) {
-                        player.sendSystemMessage(PlayerStateGate.mailBlockedComponent());
+                        player.sendSystemMessage(PlayerStateGate.mailBlockedComponent(), true);
                         sendMailboxList(player);
                         return;
                     }
@@ -374,7 +374,7 @@ public final class LotteryNetwork {
     public static void sendOpenMailbox(ServerPlayer player) {
         if (player == null || player.hasDisconnected()) return;
         if (PlayerStateGate.spectatorRestOrDead(player)) {
-            player.sendSystemMessage(PlayerStateGate.mailBlockedComponent());
+            player.sendSystemMessage(PlayerStateGate.mailBlockedComponent(), true);
             return;
         }
         sendIfSupported(player, OpenMailboxS2C.INSTANCE);

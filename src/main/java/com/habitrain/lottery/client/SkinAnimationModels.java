@@ -52,8 +52,8 @@ public final class SkinAnimationModels {
 
     private static final double TAU = Math.PI * 2.0;
 
-    /** Wrapper cache. Client-thread only in practice; the map is concurrent for safety. */
-    private static final Map<CacheKey, BakedModel> CACHE = new ConcurrentHashMap<>();
+    // Each skin has a regular and an optional in-hand variant. A rebake replaces its slot.
+    private static final Map<CacheKey, AnimatedBakedModel> CACHE = new ConcurrentHashMap<>();
 
     private SkinAnimationModels() {
     }
@@ -63,6 +63,10 @@ public final class SkinAnimationModels {
      * when the skin registered no animation.
      */
     public static BakedModel animate(SkinDefinition definition, BakedModel model) {
+        return animate(definition, model, false);
+    }
+
+    static BakedModel animate(SkinDefinition definition, BakedModel model, boolean inHand) {
         if (definition == null || model == null) {
             return model;
         }
@@ -70,11 +74,13 @@ public final class SkinAnimationModels {
         if (animation == null || !animation.isAnimated()) {
             return model;
         }
-        // The cached wrapper is immutable and reads the clock per frame, so one instance
-        // can be shared by every render of the same (skin, baked model) pair.
-        return CACHE.computeIfAbsent(new CacheKey(definition.type(), definition.id(), model, animation),
-                key -> new AnimatedBakedModel(model, animation,
-                        CustomSkinRenderPipeline.attributes(definition.type() + "/" + definition.id()).disableWardrobePreviewBob()));
+        CacheKey key = new CacheKey(definition.type(), definition.id(), inHand);
+        AnimatedBakedModel current = CACHE.get(key);
+        if (current != null && current.delegate == model && current.animation == animation) return current;
+        var replacement = new AnimatedBakedModel(model, animation,
+                CustomSkinRenderPipeline.attributes(definition.type() + "/" + definition.id()).disableWardrobePreviewBob());
+        CACHE.put(key, replacement);
+        return replacement;
     }
 
     /** Drops every cached wrapper; must run when models are (re)baked. */
@@ -110,17 +116,19 @@ public final class SkinAnimationModels {
     }
 
     /** Identity for the same skin + baked model; {@link BakedModel} does not override equals. */
-    private record CacheKey(String type, String id, BakedModel model, SkinAnimation animation) {
+    private record CacheKey(String type, String id, boolean inHand) {
     }
 
     private static final class AnimatedBakedModel implements BakedModel, net.fabricmc.fabric.api.renderer.v1.model.WrapperBakedModel {
         private final BakedModel delegate;
+        private final SkinAnimation animation;
         private final ItemTransforms transforms;
 
         @Override public BakedModel getWrappedModel() { return delegate; }
 
         AnimatedBakedModel(BakedModel delegate, SkinAnimation animation, boolean noBob) {
             this.delegate = delegate;
+            this.animation = animation;
             this.transforms = wrapTransforms(delegate.getTransforms(), animation, noBob);
         }
 

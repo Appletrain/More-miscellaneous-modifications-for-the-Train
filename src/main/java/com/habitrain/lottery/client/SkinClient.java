@@ -35,6 +35,8 @@ public final class SkinClient {
     private static java.util.Map<String, Boolean> soundPreferences = java.util.Map.of();
     private static boolean soundPreferencesReady;
     private static volatile boolean pendingMissingModelAudit;
+    private static final java.util.ArrayDeque<SkinDefinition> modelAudit = new java.util.ArrayDeque<>();
+    private static final java.util.Map<SkinDefinition, Boolean> availability = new java.util.HashMap<>();
     private SkinClient() {}
     public static List<SkinNetwork.Entry> entries() { return entries; }
     public static String equippedSkinId(String type) { return type == null ? null : equippedByType.get(type); }
@@ -93,13 +95,18 @@ public final class SkinClient {
             pendingMissingModelAudit = true;
         });
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (pendingMissingModelAudit && client.getOverlay() == null && client.getModelManager() != null) {
+            if (client.getOverlay() != null || client.getModelManager() == null) return;
+            if (pendingMissingModelAudit) {
                 pendingMissingModelAudit = false;
-                warnAboutMissingModels();
+                availability.clear();
+                modelAudit.clear();
+                modelAudit.addAll(HabiSkinApi.registrations());
             }
+            if (!modelAudit.isEmpty()) warnAboutMissingModels();
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             entries = List.of(); equippedByType = java.util.Map.of(); soundPreferences = java.util.Map.of(); soundPreferencesReady = false;
+            SkinAnimationModels.invalidate();
             com.habitrain.lottery.client.render.BackSkinLayer.clearCache();
         });
         ClientPlayNetworking.registerGlobalReceiver(SkinNetwork.SoundSnapshot.TYPE, (p, ctx) -> ctx.client().execute(() -> {
@@ -156,7 +163,7 @@ public final class SkinClient {
         // Last step: hand the model to the skin-effects half, which wraps it when the
         // extension registered a SkinAnimation for this skin. A skin without one — every
         // v2-era skin — comes back untouched, so this cannot change existing looks.
-        return SkinAnimationModels.animate(definition, model);
+        return SkinAnimationModels.animate(definition, model, inHand && supportsInHandVariant(definition.type()));
     }
 
     private static boolean supportsInHandVariant(String type) {
@@ -217,8 +224,8 @@ public final class SkinClient {
     /** True when the base or the optional in-hand model exists for {@code type/id}. */
     public static boolean hasModel(String type, String id) {
         return HabiSkinApi.find(type, id)
-                .map(definition -> resolveModel(definition, false) != null
-                        || (supportsInHandVariant(definition.type()) && resolveModel(definition, true) != null))
+                .map(skin -> availability.computeIfAbsent(skin, definition -> resolveModel(definition, false) != null
+                        || (supportsInHandVariant(definition.type()) && resolveModel(definition, true) != null)))
                 .orElse(false);
     }
 
@@ -273,7 +280,11 @@ public final class SkinClient {
      * be equipped and rendered as a purple-black model.
      */
     private static void warnAboutMissingModels() {
-        for (SkinDefinition definition : HabiSkinApi.registrations()) {
+        // Preserve the baked sprite check for missing/legacy models, including generated models.
+        long start = System.nanoTime();
+        for (int i = 0; i < 8 && !modelAudit.isEmpty(); i++) {
+            if (i > 0 && System.nanoTime() - start >= 1_000_000L) break;
+            SkinDefinition definition = modelAudit.removeFirst();
             if (hasModel(definition.type(), definition.id())) {
                 continue;
             }

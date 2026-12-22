@@ -213,7 +213,7 @@ public final class SkinNetwork {
                     sync(player);
                 } else {
                     if (PlayerStateGate.spectatorRestOrDead(player)) {
-                        player.sendSystemMessage(PlayerStateGate.actionBlockedComponent());
+                        player.sendSystemMessage(PlayerStateGate.actionBlockedComponent(), true);
                         return;
                     }
                     open(player);
@@ -221,19 +221,19 @@ public final class SkinNetwork {
                 return;
             }
             if (PlayerStateGate.spectatorRestOrDead(player)) {
-                player.sendSystemMessage(PlayerStateGate.actionBlockedComponent());
+                player.sendSystemMessage(PlayerStateGate.actionBlockedComponent(), true);
                 sync(player);
                 return;
             }
             if (ServerMatchGate.hasActiveMatch(player)) {
-                player.sendSystemMessage(ServerMatchGate.matchActiveBlockedComponent());
+                player.sendSystemMessage(ServerMatchGate.matchActiveBlockedComponent(), true);
                 sync(player);
                 return;
             }
             var result = SkinStateCoordinator.commitEquipped(player, p.typeName, p.skin);
             if (!result.committed()) {
                 player.sendSystemMessage(Component.translatable(
-                        "message.habitrain_lottery.skin.equip_failed", String.valueOf(result.failure())));
+                        "message.habitrain_lottery.skin.equip_failed", String.valueOf(result.failure())), true);
                 sync(player);
             }
         }));
@@ -249,7 +249,7 @@ public final class SkinNetwork {
                 player, request.typeName, request.skin, request.enabled);
         if (!result.ok()) {
             player.sendSystemMessage(Component.translatable(
-                    "message.habitrain_lottery.skin.sound_save_failed", result.failureComponent()));
+                    "message.habitrain_lottery.skin.sound_save_failed", result.failureComponent()), true);
             syncSounds(player);
         }
     }

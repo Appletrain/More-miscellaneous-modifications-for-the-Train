@@ -122,7 +122,7 @@ public final class LoginRewardService {
         DailyLoginRewardTask.onLogin(player);
         PlayerLotteryData d = PlayerLotteryStore.get().getOrLoad(player);
         player.sendSystemMessage(Component.translatable(
-                "message.habitrain_lottery.login.inspect", d.consecutiveLoginDays));
+                "message.habitrain_lottery.login.inspect", d.consecutiveLoginDays), true);
         LotteryNetwork.sendLoginState(player);
     }
 

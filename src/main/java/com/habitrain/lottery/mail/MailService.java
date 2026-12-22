@@ -302,7 +302,7 @@ public final class MailService {
             return 0;
         }
         if (PlayerStateGate.spectatorRestOrDead(player)) {
-            player.sendSystemMessage(PlayerStateGate.mailBlockedComponent());
+            player.sendSystemMessage(PlayerStateGate.mailBlockedComponent(), true);
             return 0;
         }
         UUID uuid = player.getUUID();
@@ -323,7 +323,7 @@ public final class MailService {
                 ids.add(m.id);
             }
             if (ids.isEmpty()) {
-                player.sendSystemMessage(Component.translatable("message.habitrain_lottery.mail.none_claimable"));
+                player.sendSystemMessage(Component.translatable("message.habitrain_lottery.mail.none_claimable"), true);
                 return 0;
             }
             int count = 0;
@@ -333,9 +333,9 @@ public final class MailService {
                 }
             }
             if (count > 0) {
-                player.sendSystemMessage(Component.translatable("message.habitrain_lottery.mail.claimed_all", count));
+                player.sendSystemMessage(Component.translatable("message.habitrain_lottery.mail.claimed_all", count), true);
             } else {
-                player.sendSystemMessage(Component.translatable("message.habitrain_lottery.mail.none_claimable"));
+                player.sendSystemMessage(Component.translatable("message.habitrain_lottery.mail.none_claimable"), true);
             }
             return count;
         }
@@ -389,7 +389,7 @@ public final class MailService {
         }
         if (PlayerStateGate.spectatorRestOrDead(player)) {
             if (announce) {
-                player.sendSystemMessage(PlayerStateGate.mailBlockedComponent());
+                player.sendSystemMessage(PlayerStateGate.mailBlockedComponent(), true);
             }
             return false;
         }
@@ -406,7 +406,7 @@ public final class MailService {
         List<MailJson> list = loaded.mails() != null ? loaded.mails() : new ArrayList<>();
         MailJson target = findClaimable(list, mailId);
         if (target == null) {
-            if (announce) player.sendSystemMessage(Component.translatable("message.habitrain_lottery.mail.already_or_expired"));
+            if (announce) player.sendSystemMessage(Component.translatable("message.habitrain_lottery.mail.already_or_expired"), true);
             return false;
         }
         List<MailReward> rewards;
@@ -417,7 +417,7 @@ public final class MailService {
             return false;
         }
         if (refuseFactionCardInGame(rewards, isSreGameActive(player))) {
-            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.mail.cards_blocked_in_match"));
+            player.sendSystemMessage(Component.translatable("message.habitrain_lottery.mail.cards_blocked_in_match"), true);
             return false;
         }
         String deliveryKey = "mail:" + mailId;
@@ -428,7 +428,7 @@ public final class MailService {
             return false;
         }
         RewardDelivery.cleanupCompleted(uuid, deliveryKey);
-        if (announce) player.sendSystemMessage(Component.translatable("message.habitrain_lottery.mail.claimed_one", target.title));
+        if (announce) player.sendSystemMessage(Component.translatable("message.habitrain_lottery.mail.claimed_one", target.title), true);
         return true;
     }
 

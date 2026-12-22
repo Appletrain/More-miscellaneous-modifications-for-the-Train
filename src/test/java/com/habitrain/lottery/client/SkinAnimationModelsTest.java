@@ -52,16 +52,44 @@ class SkinAnimationModelsTest {
         assertEquals(0.6 / 16.0, (float) offset.invoke(animated, 20_000_020.0), 0.00001);
     }
 
-    @Test void replacingAnimationCreatesNewModelWrapper() {
-        var skin = SkinDefinition.builder("knife", "animation_cache_test", 0).build();
+    @Test void rebakesReplaceOnlyTheirOwnModelSlot() {
+        var skin = SkinDefinition.builder("knife", "animation_rebake_test", 0).build();
         HabiSkinApi.register(skin);
-        BakedModel model = (BakedModel) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{BakedModel.class},
+        try {
+            BakedModel original = model();
+            assertSame(original, SkinAnimationModels.animate(skin, original));
+            SkinEffects.registerAnimation("knife", skin.id(), SkinAnimation.builder().bob(1, 80).build());
+            var held = SkinAnimationModels.animate(skin, original, true);
+            var first = SkinAnimationModels.animate(skin, original);
+            for (int i = 0; i < 200; i++) {
+                var baked = model();
+                var wrapper = SkinAnimationModels.animate(skin, baked);
+                assertSame(wrapper, SkinAnimationModels.animate(skin, baked));
+                assertSame(held, SkinAnimationModels.animate(skin, original, true));
+            }
+            assertNotSame(first, SkinAnimationModels.animate(skin, original));
+            SkinAnimationModels.invalidate();
+            assertNotSame(held, SkinAnimationModels.animate(skin, original, true));
+        } finally {
+            SkinAnimationModels.invalidate();
+            HabiSkinApi.unregister(skin.type(), skin.id());
+        }
+    }
+
+    private BakedModel model() {
+        return (BakedModel) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{BakedModel.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "getTransforms" -> ItemTransforms.NO_TRANSFORMS;
                     case "hashCode" -> System.identityHashCode(proxy);
                     case "equals" -> proxy == args[0];
                     default -> null;
                 });
+    }
+
+    @Test void replacingAnimationCreatesNewModelWrapper() {
+        var skin = SkinDefinition.builder("knife", "animation_cache_test", 0).build();
+        HabiSkinApi.register(skin);
+        BakedModel model = model();
         SkinEffects.registerAnimation("knife", skin.id(), SkinAnimation.builder().bob(1, 80).build());
         BakedModel first = SkinAnimationModels.animate(skin, model);
         assertSame(first, SkinAnimationModels.animate(skin, model));
