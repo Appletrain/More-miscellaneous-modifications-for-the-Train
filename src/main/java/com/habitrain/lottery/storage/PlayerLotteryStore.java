@@ -57,7 +57,7 @@ public final class PlayerLotteryStore {
     }
 
     public boolean isLoadFailed(UUID uuid) {
-        return uuid != null && loadFailed.contains(uuid);
+        return uuid != null && (loadFailed.contains(uuid) || LotteryPlayerSync.blocked(uuid));
     }
 
     public void onServerStarted(MinecraftServer server) {
@@ -273,6 +273,7 @@ public final class PlayerLotteryStore {
         }
         UUID uuid = player.getUUID();
         onlinePlayers.add(uuid);
+        if (LotteryPlayerSync.blocked(uuid)) return;
         loadFailed.remove(uuid);
         PlayerLotteryData data = adoptJoin(uuid);
         if (data == null) {
@@ -838,6 +839,16 @@ public final class PlayerLotteryStore {
             return;
         }
         dirty.put(uuid, true);
+    }
+
+    boolean canSyncOffline(UUID uuid) {
+        return isTakeoverActive() && !isPlayerOnline(uuid) && !isDirty(uuid) && !isLoadFailed(uuid)
+                && !isFlushDeferred() && !recoveredFromBackup.contains(uuid);
+    }
+
+    void invalidateOffline(UUID uuid) {
+        if (!canSyncOffline(uuid)) throw new IllegalStateException("Account in use");
+        cache.remove(uuid);
     }
 
     public boolean isDirty(UUID uuid) {

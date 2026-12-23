@@ -108,6 +108,8 @@ public final class LocalMailboxStore {
     }
 
     public static MailLoad loadWithStatus(UUID uuid) {
+        if (com.habitrain.lottery.storage.LotteryPlayerSync.blocked(uuid))
+            return new MailLoad(JsonLoad.Status.CORRUPT, null, null);
         if (!WorldLotteryPaths.ready() || uuid == null) {
             return new MailLoad(JsonLoad.Status.MISSING, new ArrayList<>(), null);
         }
@@ -142,6 +144,7 @@ public final class LocalMailboxStore {
     }
 
     public static boolean save(UUID uuid, List<MailJson> mails) {
+        if (com.habitrain.lottery.storage.LotteryPlayerSync.blocked(uuid)) return false;
         if (!WorldLotteryPaths.ready() || uuid == null) {
             return false;
         }
@@ -149,6 +152,7 @@ public final class LocalMailboxStore {
     }
 
     public static boolean save(UUID uuid, List<MailJson> mails, boolean backup) {
+        if (com.habitrain.lottery.storage.LotteryPlayerSync.blocked(uuid)) return false;
         if (!WorldLotteryPaths.ready() || uuid == null) {
             return false;
         }

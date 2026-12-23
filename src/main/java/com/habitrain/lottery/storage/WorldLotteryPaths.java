@@ -62,6 +62,7 @@ public final class WorldLotteryPaths {
     }
 
     public static void clear() {
+        LotteryPlayerSync.clear();
         com.habitrain.lottery.card.SelfSelectRoleConfigService.reset();
         CURRENT = null;
         // Shutdown flushes before unbinding. Never carry cached assets (or failure

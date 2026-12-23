@@ -565,6 +565,10 @@ public final class CrateService {
         }
     }
 
+    public static synchronized boolean canSyncAccount(java.util.UUID id) {
+        return ready && state.pendingOpens.values().stream().noneMatch(open -> id.toString().equals(open.playerId));
+    }
+
     public static synchronized String configError() { return configError; }
 
     private static void validateMetadata(String id, CratePool pool) {

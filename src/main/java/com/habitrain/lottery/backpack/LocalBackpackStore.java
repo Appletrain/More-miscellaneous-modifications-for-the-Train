@@ -167,6 +167,7 @@ public final class LocalBackpackStore {
     }
 
     public static LoadResult loadResult(UUID uuid) {
+        if (com.habitrain.lottery.storage.LotteryPlayerSync.blocked(uuid)) return LoadResult.corrupt(null);
         if (!WorldLotteryPaths.ready() || uuid == null) {
             return LoadResult.missing();
         }

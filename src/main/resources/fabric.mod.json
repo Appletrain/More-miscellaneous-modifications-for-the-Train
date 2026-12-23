@@ -20,6 +20,10 @@
         "habitrain_lottery_skin_effects"
     ],
     "entrypoints": {
+        "habitrain_core:player_sync": [
+            "com.habitrain.lottery.storage.LotteryPlayerSync",
+            "com.habitrain.lottery.storage.LotteryMatchSync"
+        ],
         "main": [
             "com.habitrain.lottery.HabiLotteryMod"
         ],

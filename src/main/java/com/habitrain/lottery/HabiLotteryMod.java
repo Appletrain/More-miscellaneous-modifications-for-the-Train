@@ -97,6 +97,7 @@ public final class HabiLotteryMod implements ModInitializer {
             server = s;
             try {
                 WorldLotteryPaths.init(s);
+                com.habitrain.lottery.storage.LotteryPlayerSync.recover(WorldLotteryPaths.root());
                 com.habitrain.lottery.time.LotteryDayClock.loadWorldConfig(WorldLotteryPaths.configFile("clock.json"));
                 com.habitrain.lottery.card.SelfSelectRoleConfigService.load();
                 try {
@@ -189,6 +190,10 @@ public final class HabiLotteryMod implements ModInitializer {
 
         ServerPlayConnectionEvents.JOIN.register((handler, sender, s) -> {
             if (FakePlayerGuards.isFakePlayer(handler.player)) {
+                return;
+            }
+            if (com.habitrain.lottery.storage.LotteryPlayerSync.blocked(handler.player.getUUID())) {
+                handler.disconnect(net.minecraft.network.chat.Component.translatable("habitrain_lottery.sync.recovery"));
                 return;
             }
             PlayerLotteryStore.get().onPlayerJoin(handler.player);
