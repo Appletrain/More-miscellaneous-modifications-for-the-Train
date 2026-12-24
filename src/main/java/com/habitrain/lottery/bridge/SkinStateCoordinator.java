@@ -143,6 +143,7 @@ public final class SkinStateCoordinator {
         int changed = InventorySkinApplier.applyEquippedToInventory(player, type, skin);
         LAST_INVENTORY.put(player.getUUID(), fingerprint(player));
         SkinNetwork.sync(player);
+        MatchSkinBridge.onPlayerEquippedChanged(player, type, skin);
         return new CommitOutcome(true, "", type, skin, previous, changed);
     }
     public static ReassertOutcome reassertPlayer(ServerPlayer player, String reason) {

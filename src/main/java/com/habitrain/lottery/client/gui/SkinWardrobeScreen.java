@@ -48,11 +48,8 @@ public final class SkinWardrobeScreen extends Screen {
     private static final String[] TYPES = {"knife", "revolver", "bat", "grenade", "hat", "back", "title"};
     private static final ItemStack NAME_TAG_ICON = new ItemStack(Items.NAME_TAG);
     private static final ItemStack BARRIER_ICON = new ItemStack(Items.BARRIER);
-    private static final java.util.concurrent.ConcurrentHashMap<ResourceLocation, Boolean> HAT_ICON_CACHE =
-            new java.util.concurrent.ConcurrentHashMap<>();
-
     public static void clearArtCache() {
-        HAT_ICON_CACHE.clear();
+        com.habitrain.lottery.client.asset.SkinIconResolver.clearCache();
     }
 
     /** Drag sensitivities per pixel; pitch is clamped so the model never flips over. */
@@ -60,6 +57,9 @@ public final class SkinWardrobeScreen extends Screen {
 
     private final Screen parent;
     private final SkinPreviewContext.Session previewSession = new SkinPreviewContext.Session();
+    private com.habitrain.lottery.api.skin.client.asset.ScopeToken uiIconScope;
+    private com.habitrain.lottery.api.skin.client.asset.ScopeToken ui3dScope;
+    private String active3dEntry;
     private final List<TileButton> cards = new ArrayList<>();
     private final List<ActionButton> tabs = new ArrayList<>();
     private List<Entry> catalog = List.of(), visible = List.of();
@@ -346,16 +346,8 @@ public final class SkinWardrobeScreen extends Screen {
                 var definition = HabiSkinApi.find(entry.type(), entry.id());
                 // Availability is resolved by SkinClient's sprite-based check (audit F-01).
                 boolean available = definition.isPresent() && SkinClient.hasModel(entry.type(), entry.id());
-                ResourceLocation flatIcon = null;
-                if ("hat".equals(entry.type()) && definition.isPresent() && minecraft != null) {
-                    ResourceLocation candidate = ResourceLocation.fromNamespaceAndPath(
-                            definition.get().model().getNamespace(),
-                            "textures/gui/hat_icons/" + entry.id() + ".png");
-                    if (HAT_ICON_CACHE.computeIfAbsent(candidate,
-                            id -> minecraft.getResourceManager().getResource(id).isPresent())) {
-                        flatIcon = candidate;
-                    }
-                }
+                ResourceLocation flatIcon = com.habitrain.lottery.client.asset.SkinIconResolver.resolve(
+                        entry.type(), entry.id());
                 list.add(new Entry(entry.id(), skinName(entry.type(), entry.id()),
                         entry.owned(), entry.equipped(), available,
                         entry.quality().color(),
@@ -490,10 +482,48 @@ public final class SkinWardrobeScreen extends Screen {
             TileButton replacement = cards.stream().filter(card -> card.entry.id().equals(focusedId)).findFirst().orElse(null);
             setFocused(replacement == null ? search : replacement);
         }
+        updateUiIconScope(start);
+    }
+
+    private void updateUiIconScope(int start) {
+        List<String> iconEntries = new ArrayList<>();
+        if (!titles() && layout != null) {
+            int limit = Math.min(visible.size(), start + layout.pageSize() * 2);
+            for (int i = start; i < limit; i++) {
+                String id = visible.get(i).id();
+                if (!"default".equals(id)) {
+                    iconEntries.add(type() + "/" + id);
+                }
+            }
+        }
+        var next = iconEntries.isEmpty() ? null
+                : com.habitrain.lottery.client.asset.SkinAssetRuntime.acquireScope(
+                        com.habitrain.lottery.api.skin.client.asset.AssetScopeKind.UI_ICON, iconEntries);
+        var prev = uiIconScope;
+        uiIconScope = next;
+        com.habitrain.lottery.client.asset.SkinAssetRuntime.releaseScope(prev);
+    }
+
+    private void update3dPreviewScope() {
+        Entry entry = selectedEntry();
+        String target = (!titles() && model3d() && entry != null && !"default".equals(entry.id()))
+                ? (type() + "/" + entry.id())
+                : null;
+        if (Objects.equals(target, active3dEntry)) {
+            return;
+        }
+        var next = target == null ? null
+                : com.habitrain.lottery.client.asset.SkinAssetRuntime.acquireScope(
+                        com.habitrain.lottery.api.skin.client.asset.AssetScopeKind.UI_3D, List.of(target));
+        var prev = ui3dScope;
+        ui3dScope = next;
+        active3dEntry = target;
+        com.habitrain.lottery.client.asset.SkinAssetRuntime.releaseScope(prev);
     }
 
     private void updateControls() {
         Entry entry = selectedEntry();
+        update3dPreviewScope();
         boolean connected = titles()
                 ? WardrobeExtras.canEquipTitle()
                 : received && ClientPlayNetworking.canSend(SkinNetwork.Request.TYPE);
@@ -1129,6 +1159,16 @@ public final class SkinWardrobeScreen extends Screen {
 
     @Override
     public boolean isPauseScreen() { return false; }
+
+    @Override
+    public void removed() {
+        com.habitrain.lottery.client.asset.SkinAssetRuntime.releaseScope(uiIconScope);
+        uiIconScope = null;
+        com.habitrain.lottery.client.asset.SkinAssetRuntime.releaseScope(ui3dScope);
+        ui3dScope = null;
+        active3dEntry = null;
+        super.removed();
+    }
 
     @Override
     public void onClose() {

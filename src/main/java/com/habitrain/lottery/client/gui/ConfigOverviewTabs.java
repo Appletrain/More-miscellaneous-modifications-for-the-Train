@@ -26,13 +26,49 @@ final class ConfigOverviewTabs {
     }
 
     static void buildSkinsTab(LotteryConfigRootScreen host, Minecraft mc, int y) {
+        int left = host.pageLeft();
+        int btnW = Math.min(260, host.pageWidth());
         host.addNavigationTabWidget(Button.builder(tr("skins.open_wardrobe"), b -> {
             if (ClientPlayNetworking.canSend(SkinNetwork.Request.TYPE)) {
                 ClientPlayNetworking.send(new SkinNetwork.Request("", ""));
             } else if (mc != null) {
                 mc.setScreen(new SkinWardrobeScreen(host));
             }
-        }).bounds(host.pageLeft(), y, 120, 20).build());
+        }).bounds(left, y, 120, 20).build());
+
+        boolean onDemand = com.habitrain.lottery.client.asset.SkinAssetConfig.isOnDemandEnabled();
+        host.addNavigationTabWidget(Button.builder(
+                tr("skins.on_demand_toggle", tr(onDemand ? "skins.state.on" : "skins.state.off")),
+                b -> {
+                    boolean next = !com.habitrain.lottery.client.asset.SkinAssetConfig.isOnDemandEnabled();
+                    com.habitrain.lottery.client.asset.SkinAssetConfig.setOnDemandEnabled(next);
+                    com.habitrain.lottery.client.asset.SkinAssetRuntime.onQualityOrTierChanged();
+                    host.rebuildActiveTab();
+                }).bounds(left, y + 26, btnW, 20)
+                .tooltip(Tooltip.create(tr("skins.on_demand_hint")))
+                .build());
+
+        var tier = com.habitrain.lottery.client.asset.SkinAssetConfig.memoryTier();
+        host.addNavigationTabWidget(Button.builder(
+                tr("skins.memory_tier", tr("skins.tier." + tier.name().toLowerCase(java.util.Locale.ROOT))),
+                b -> {
+                    com.habitrain.lottery.client.asset.SkinAssetConfig.setMemoryTier(tier.next());
+                    com.habitrain.lottery.client.asset.SkinAssetRuntime.onQualityOrTierChanged();
+                    host.rebuildActiveTab();
+                }).bounds(left, y + 50, btnW, 20)
+                .tooltip(Tooltip.create(tr("skins.memory_tier_hint")))
+                .build());
+
+        var quality = com.habitrain.lottery.client.asset.SkinAssetConfig.textureQuality();
+        host.addNavigationTabWidget(Button.builder(
+                tr("skins.texture_quality", tr("skins.quality." + quality.name().toLowerCase(java.util.Locale.ROOT))),
+                b -> {
+                    com.habitrain.lottery.client.asset.SkinAssetConfig.setTextureQuality(quality.next());
+                    com.habitrain.lottery.client.asset.SkinAssetRuntime.onQualityOrTierChanged();
+                    host.rebuildActiveTab();
+                }).bounds(left, y + 74, btnW, 20)
+                .tooltip(Tooltip.create(tr("skins.texture_quality_hint")))
+                .build());
     }
 
     static void buildCratesTab(LotteryConfigRootScreen host, Minecraft mc, int y) {
@@ -98,11 +134,19 @@ final class ConfigOverviewTabs {
         int wrapW = Math.max(30, host.pageWidth() - 8);
         switch (selectedTab) {
             case LotteryConfigRootScreen.TAB_SKINS -> {
-                int yy = contentY + 28;
+                int yy = contentY + 102;
+                var stats = com.habitrain.lottery.client.asset.SkinAssetRuntime.governor().diagnostics();
                 g.drawString(font, tr("skins.registered_count", SkinContentBootstrap.getRegisteredCount()),
                         left, yy, 0xFFFFFFFF, false);
-                g.drawString(font, tr("skins.extension_hint"), left, yy + 14, 0xFF8A92A0, false);
-                g.drawString(font, tr("skins.command_hint"), left, yy + 28, 0xFF8A92A0, false);
+                g.drawString(font, tr("skins.runtime_stats",
+                        String.format(java.util.Locale.ROOT, "%.1f", stats.vramUsedBytes() / (1024.0 * 1024.0)),
+                        stats.vramLimitBytes() / (1024L * 1024L),
+                        stats.maxTextureSize(),
+                        stats.readyCount() + stats.lruCount(),
+                        stats.totalDownsamples()),
+                        left, yy + 14, 0xFFB8E6D0, false);
+                g.drawString(font, tr("skins.extension_hint"), left, yy + 28, 0xFF8A92A0, false);
+                g.drawString(font, tr("skins.command_hint"), left, yy + 42, 0xFF8A92A0, false);
             }
             case LotteryConfigRootScreen.TAB_CRATES -> {
                 var crates = CrateCatalog.publishedEntries();

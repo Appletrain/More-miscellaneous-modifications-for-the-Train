@@ -150,6 +150,10 @@ public final class CrateOpenScreen extends Screen {
     private boolean explicitlySkipped;
     private boolean settlementConfirmed;
     private float skipShown;
+    private com.habitrain.lottery.api.skin.client.asset.ScopeToken uiIconScope;
+    private com.habitrain.lottery.api.skin.client.asset.ScopeToken ui3dScope;
+    private List<String> activeIconEntries = List.of();
+    private String active3dEntry;
 
     public CrateOpenScreen(Screen parent, String crateId) {
         super(Component.translatable(KEY + "hud.title"));
@@ -240,6 +244,13 @@ public final class CrateOpenScreen extends Screen {
         cachedSummaryRewardsRef = null;
         stage = stage.result(now);
         resultStack = CrateOpenRibbonRenderer.previewReward(payload.skinType(), payload.skin());
+        if (!"green_apples".equals(payload.skinType()) && !"card".equals(payload.skinType())
+                && payload.skinType() != null && !payload.skinType().isBlank()
+                && payload.skin() != null && !payload.skin().isBlank()) {
+            updateUi3dScope(payload.skinType() + "/" + payload.skin());
+        } else {
+            updateUi3dScope(null);
+        }
         SkinQuality quality = SkinQuality.fromId(payload.quality());
         resultSlot = stage.cursorSlot(stage.stopAt());
         if (!reel.isEmpty()) {
@@ -268,6 +279,7 @@ public final class CrateOpenScreen extends Screen {
         toastAt = now();
         stage = stage.active() ? stage.failure() : CrateStage.idle();
         if (!stage.active()) result = null;
+        updateUi3dScope(null);
     }
 
     private void finishLeaving() {
@@ -324,7 +336,53 @@ public final class CrateOpenScreen extends Screen {
                     ? (explicitlySkipped ? CrateNetwork.ResolveOpenC2S.SKIP : CrateNetwork.ResolveOpenC2S.COMPLETE)
                     : CrateNetwork.ResolveOpenC2S.CANCEL);
         }
+        com.habitrain.lottery.client.asset.SkinAssetRuntime.releaseScope(uiIconScope);
+        uiIconScope = null;
+        activeIconEntries = List.of();
+        com.habitrain.lottery.client.asset.SkinAssetRuntime.releaseScope(ui3dScope);
+        ui3dScope = null;
+        active3dEntry = null;
         super.removed();
+    }
+
+    private void updateUiIconScope() {
+        java.util.LinkedHashSet<String> skinEntries = new java.util.LinkedHashSet<>();
+        for (var reward : candidates()) {
+            if ("skin".equals(reward.kind()) && reward.id() != null && !reward.id().isBlank()) {
+                skinEntries.add(reward.id());
+            }
+        }
+        for (var reward : reelRewards) {
+            if ("skin".equals(reward.kind()) && reward.id() != null && !reward.id().isBlank()) {
+                skinEntries.add(reward.id());
+            }
+        }
+        List<String> list = List.copyOf(skinEntries);
+        if (list.equals(activeIconEntries)) {
+            return;
+        }
+        var next = list.isEmpty() ? null
+                : com.habitrain.lottery.client.asset.SkinAssetRuntime.acquireScope(
+                        com.habitrain.lottery.api.skin.client.asset.AssetScopeKind.UI_ICON, list);
+        var prev = uiIconScope;
+        uiIconScope = next;
+        activeIconEntries = list;
+        com.habitrain.lottery.client.asset.SkinAssetRuntime.releaseScope(prev);
+    }
+
+    private void updateUi3dScope(String skinEntry) {
+        String normalized = (skinEntry == null || skinEntry.isBlank() || skinEntry.endsWith("/default"))
+                ? null : skinEntry;
+        if (java.util.Objects.equals(normalized, active3dEntry)) {
+            return;
+        }
+        var next = normalized == null ? null
+                : com.habitrain.lottery.client.asset.SkinAssetRuntime.acquireScope(
+                        com.habitrain.lottery.api.skin.client.asset.AssetScopeKind.UI_3D, List.of(normalized));
+        var prev = ui3dScope;
+        ui3dScope = next;
+        active3dEntry = normalized;
+        com.habitrain.lottery.client.asset.SkinAssetRuntime.releaseScope(prev);
     }
 
     // =====================================================================
@@ -485,6 +543,7 @@ public final class CrateOpenScreen extends Screen {
         }
         reel = List.copyOf(out);
         reelQuality = List.copyOf(quality);
+        updateUiIconScope();
     }
 
     private void buildStrip() {
@@ -492,6 +551,7 @@ public final class CrateOpenScreen extends Screen {
         strip = pool.stream().map(CrateOpenRibbonRenderer::previewCandidate).toList();
         stripQuality = pool.stream().map(r -> SkinQuality.fromId(r.quality())).toList();
         stripPage = Math.min(stripPage, Math.max(0, (strip.size() - 1) / STRIP_SLOTS));
+        updateUiIconScope();
     }
 
     private CrateCatalog.RewardPreview resultPreview() {
@@ -499,6 +559,16 @@ public final class CrateOpenScreen extends Screen {
         String kind = result.skinType();
         return new CrateCatalog.RewardPreview("green_apples".equals(kind) || "card".equals(kind) ? kind : "skin",
                 result.skin(), 1, result.quality());
+    }
+
+    /** Type-qualified preview for the 2D flat icon resolver inside the spinning reel. */
+    private CrateCatalog.RewardPreview resultReelPreview() {
+        if (result == null) return null;
+        String kind = result.skinType();
+        if ("green_apples".equals(kind) || "card".equals(kind)) {
+            return new CrateCatalog.RewardPreview(kind, result.skin(), 1, result.quality());
+        }
+        return new CrateCatalog.RewardPreview("skin", kind + "/" + result.skin(), 1, result.quality());
     }
 
     private boolean readyToOpen() {
@@ -585,7 +655,7 @@ public final class CrateOpenScreen extends Screen {
                 && time >= stage.spinAt();
         if (cardsVisible) {
             CrateOpenRibbonRenderer.renderReel(g, time, stage, canvasX, canvasY, unit,
-                    reel, reelQuality, reelRewards, resultSlot, resultPreview(), rq, tierVal, crateLight());
+                    reel, reelQuality, reelRewards, resultSlot, resultReelPreview(), rq, tierVal, crateLight());
         }
 
         float bridge = stage.bridge(time);
@@ -702,7 +772,7 @@ public final class CrateOpenScreen extends Screen {
         float roll = 2 * (float) Math.sin(idle * 1.1) * settled;
         CrateFx.glow(g, px, py, size * 9, size * 8, color, 0.22F + 0.1F * settled, true);
         CrateFx.glow(g, px, py, size * 4, size * 4, 0xFFFFFFFF, 0.18F * (1 - settled) + 0.06F, true);
-        CrateOpenRibbonRenderer.drawReward(g, resultPreview(), resultStack, px, py, size, yaw, roll, 1, 1);
+        CrateOpenRibbonRenderer.drawRevealReward(g, resultPreview(), resultStack, px, py, size, yaw, roll, 1, 1);
         for (int i = 0; i < 4; i++) {
             float phase = (idle * 0.7F + i * 0.25F) % 1;
             float twinkle = (float) Math.sin(phase * Math.PI);
@@ -1113,6 +1183,7 @@ public final class CrateOpenScreen extends Screen {
         cachedSummaryRewardsRef = null;
         resultStack = ItemStack.EMPTY;
         resultSlot = -1;
+        updateUi3dScope(null);
         failure = false;
         message = "";
         modalCancelled = false;

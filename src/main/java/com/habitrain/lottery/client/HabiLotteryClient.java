@@ -46,7 +46,9 @@ public final class HabiLotteryClient implements ClientModInitializer {
         SkinRenderBridge.register();
         io.wifi.starrailexpress.contract.client.RoleViewEvents.RENDER_PROJECTILE.register(
                 com.habitrain.lottery.api.skin.ProjectileSkinRendererRegistry::render);
+        com.habitrain.lottery.client.asset.SkinAssetRuntime.register();
         SkinClient.register();
+        MatchSkinClientBridge.register();
         BackSkinClient.register();
         WarehouseHoldKey.register();
         // Skin effects API v1, client half: flight trails for skinned projectiles.
@@ -69,6 +71,7 @@ public final class HabiLotteryClient implements ClientModInitializer {
 
             @Override
             public void onResourceManagerReload(ResourceManager resourceManager) {
+                com.habitrain.lottery.client.asset.SkinAssetRuntime.onResourceReload();
                 WarehouseScreen.clearArtCache();
                 com.habitrain.lottery.client.gui.SkinWardrobeScreen.clearArtCache();
                 com.habitrain.lottery.client.render.BackSkinLayer.clearCache();

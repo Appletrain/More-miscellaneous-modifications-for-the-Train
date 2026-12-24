@@ -2,24 +2,109 @@ package com.habitrain.lottery.title;
 
 import com.habitrain.lottery.HabiLotteryMod;
 import com.habitrain.lottery.storage.WorldLotteryPaths;
-import net.exmo.sre.nametag.NameTagInventoryComponent;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.UUID;
 
 /**
- * Bridge local title JSON ↔ SRE {@link NameTagInventoryComponent}.
+ * Bridge local title JSON ↔ optional upstream SRE {@code NameTagInventoryComponent}.
  */
 public final class TitleService {
     private static final ThreadLocal<Boolean> APPLYING_LOCAL = ThreadLocal.withInitial(() -> Boolean.FALSE);
     private static final ThreadLocal<Boolean> FORCE_SYNCING = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
+    private static volatile boolean ccaResolved;
+    private static Object ccaKey;
+    private static Method ccaKeyGet;
+    private static Method ccaClear;
+    private static Method ccaAddNameTag;
+    private static Method ccaSetCurrent;
+    private static Method ccaGetCurrent;
+    private static Method ccaSync;
+    private static Field ccaNameTagsField;
+    private static Field ccaCurrentField;
+
     private TitleService() {
+    }
+
+    private static boolean ensureCcaBridge() {
+        if (ccaResolved) {
+            return ccaKey != null;
+        }
+        synchronized (TitleService.class) {
+            if (ccaResolved) {
+                return ccaKey != null;
+            }
+            try {
+                Class<?> comp = Class.forName("net.exmo.sre.nametag.NameTagInventoryComponent");
+                ccaKey = comp.getField("KEY").get(null);
+                ccaKeyGet = ccaKey.getClass().getMethod("get", Object.class);
+                ccaClear = comp.getMethod("clear");
+                ccaAddNameTag = comp.getMethod("addNameTag", String.class);
+                ccaSetCurrent = comp.getMethod("setCurrentNameTag", String.class);
+                ccaGetCurrent = comp.getMethod("getCurrentNameTag");
+                ccaSync = comp.getMethod("sync");
+                ccaNameTagsField = comp.getField("nameTags");
+                ccaCurrentField = comp.getField("CurrentNameTag");
+            } catch (Throwable ignored) {
+                ccaKey = null;
+            }
+            ccaResolved = true;
+            return ccaKey != null;
+        }
+    }
+
+    public static Object ccaComponent(Player player) {
+        if (player == null || !ensureCcaBridge()) {
+            return null;
+        }
+        try {
+            return ccaKeyGet.invoke(ccaKey, player);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    public static List<String> ccaOwnedTitles(Player player) {
+        Object c = ccaComponent(player);
+        if (c == null || ccaNameTagsField == null) {
+            return List.of();
+        }
+        try {
+            Object raw = ccaNameTagsField.get(c);
+            if (raw instanceof Collection<?> col) {
+                List<String> out = new ArrayList<>(col.size());
+                for (Object item : col) {
+                    if (item instanceof String s) out.add(s);
+                }
+                return List.copyOf(out);
+            }
+        } catch (Throwable ignored) {
+        }
+        return List.of();
+    }
+
+    public static String ccaCurrentTitle(Player player) {
+        Object c = ccaComponent(player);
+        if (c == null) {
+            return "";
+        }
+        try {
+            Object val = ccaGetCurrent != null ? ccaGetCurrent.invoke(c) : ccaCurrentField.get(c);
+            return val instanceof String s ? s : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
     }
 
     public static boolean isApplyingLocal() {
@@ -34,11 +119,14 @@ public final class TitleService {
         if (player == null || !WorldLotteryPaths.ready()) {
             return;
         }
+        Object c = ccaComponent(player);
+        if (c == null) {
+            return;
+        }
         APPLYING_LOCAL.set(Boolean.TRUE);
         try {
             TitlePaths.ensureDirs();
             LocalTitleStore.PlayerLoad load = LocalTitleStore.get().loadPlayerDetailed(player.getUUID());
-            NameTagInventoryComponent c = NameTagInventoryComponent.KEY.get(player);
             JoinPlan plan = planJoin(load, hasCcaTitles(c));
             if (plan == JoinPlan.KEEP_CCA) {
                 if (load != null && load.corrupt()) {
@@ -59,17 +147,17 @@ public final class TitleService {
                 return;
             }
             PlayerTitleData data = load.data();
-            c.clear();
+            ccaClear.invoke(c);
             if (data != null && data.owned != null) {
                 for (String t : data.owned) {
                     if (t != null && !t.isBlank()) {
-                        c.addNameTag(t);
+                        ccaAddNameTag.invoke(c, t);
                     }
                 }
             }
             if (data != null && data.current != null && !data.current.isBlank()
                     && data.owned != null && data.owned.contains(data.current)) {
-                c.setCurrentNameTag(data.current);
+                ccaSetCurrent.invoke(c, data.current);
             }
             PlayerTitleData next = snapshot(c);
             if (load.usedBackup() || data == null || !data.contentEquals(next)) {
@@ -88,7 +176,9 @@ public final class TitleService {
 
     public static void persistFromComponent(ServerPlayer player) {
         if (player == null || !WorldLotteryPaths.ready()) return;
-        if (!LocalTitleStore.get().savePlayer(player.getUUID(), snapshot(NameTagInventoryComponent.KEY.get(player)))) {
+        Object c = ccaComponent(player);
+        if (c == null) return;
+        if (!LocalTitleStore.get().savePlayer(player.getUUID(), snapshot(c))) {
             HabiLotteryMod.LOGGER.error("Title persist failed for {}; restoring committed component", player.getUUID());
             syncCommitted(player);
         }
@@ -97,15 +187,18 @@ public final class TitleService {
     /** Apply only the committed store to the component, suppressing persistence callbacks. */
     public static void syncCommitted(ServerPlayer player) {
         if (player == null) return;
+        Object c = ccaComponent(player);
+        if (c == null) return;
         var load = LocalTitleStore.get().loadPlayerDetailed(player.getUUID());
         if (!load.ok() || load.data() == null) return;
         boolean previous = isApplyingLocal();
         APPLYING_LOCAL.set(true);
         try {
-            var c = NameTagInventoryComponent.KEY.get(player);
-            c.clear();
-            for (String title : load.data().owned) if (title != null && !title.isBlank()) c.addNameTag(title);
-            c.setCurrentNameTag(load.data().current);
+            ccaClear.invoke(c);
+            for (String title : load.data().owned) if (title != null && !title.isBlank()) ccaAddNameTag.invoke(c, title);
+            ccaSetCurrent.invoke(c, load.data().current);
+        } catch (Throwable t) {
+            HabiLotteryMod.LOGGER.debug("title syncCommitted failed: {}", t.toString());
         } finally {
             APPLYING_LOCAL.set(previous);
         }
@@ -120,15 +213,16 @@ public final class TitleService {
         if (player == null || player.hasDisconnected() || Boolean.TRUE.equals(FORCE_SYNCING.get())) {
             return;
         }
+        Object c = ccaComponent(player);
+        if (c == null) {
+            return;
+        }
         FORCE_SYNCING.set(Boolean.TRUE);
         try {
-            NameTagInventoryComponent c = NameTagInventoryComponent.KEY.get(player);
-            // CCA sync (shouldSyncWith is patched to all players)
-            c.sync();
+            ccaSync.invoke(c);
 
             MinecraftServer server = player.getServer();
             if (server != null) {
-                // Tab list / some HUDs cache display names until an info update packet arrives
                 server.getPlayerList().broadcastAll(new ClientboundPlayerInfoUpdatePacket(
                         EnumSet.of(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME),
                         List.of(player)));
@@ -201,11 +295,26 @@ public final class TitleService {
         LocalTitleStore.get().clear(uuid);
     }
 
-    static PlayerTitleData snapshot(NameTagInventoryComponent c) {
+    static PlayerTitleData snapshot(Object c) {
         PlayerTitleData data = new PlayerTitleData();
         data.version = 1;
-        data.owned = c.nameTags != null ? new ArrayList<>(c.nameTags) : new ArrayList<>();
-        data.current = c.CurrentNameTag != null ? c.CurrentNameTag : "";
+        data.owned = new ArrayList<>();
+        data.current = "";
+        if (c != null) {
+            try {
+                Object tags = ccaNameTagsField != null ? ccaNameTagsField.get(c) : null;
+                if (tags instanceof Collection<?> col) {
+                    for (Object item : col) {
+                        if (item instanceof String s) data.owned.add(s);
+                    }
+                }
+                Object cur = ccaCurrentField != null ? ccaCurrentField.get(c) : null;
+                if (cur instanceof String s) {
+                    data.current = s;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
         data.updatedAt = System.currentTimeMillis();
         return data;
     }
@@ -227,13 +336,19 @@ public final class TitleService {
         return JoinPlan.APPLY_LOCAL;
     }
 
-    private static boolean hasCcaTitles(NameTagInventoryComponent c) {
+    private static boolean hasCcaTitles(Object c) {
         if (c == null) {
             return false;
         }
-        if (c.CurrentNameTag != null && !c.CurrentNameTag.isBlank()) {
-            return true;
+        try {
+            Object cur = ccaCurrentField != null ? ccaCurrentField.get(c) : null;
+            if (cur instanceof String s && !s.isBlank()) {
+                return true;
+            }
+            Object tags = ccaNameTagsField != null ? ccaNameTagsField.get(c) : null;
+            return tags instanceof Collection<?> col && !col.isEmpty();
+        } catch (Throwable ignored) {
+            return false;
         }
-        return c.nameTags != null && !c.nameTags.isEmpty();
     }
 }

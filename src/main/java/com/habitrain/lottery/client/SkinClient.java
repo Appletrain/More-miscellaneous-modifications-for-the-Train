@@ -56,10 +56,19 @@ public final class SkinClient {
                 SkinClient::openWardrobe);
         WardrobeExtras.registerKeybind();
         ModelLoadingPlugin.register(ctx -> {
+            boolean onDemand = com.habitrain.lottery.client.asset.SkinAssetRuntime.isEnabled();
+            if (onDemand) {
+                com.habitrain.lottery.client.asset.SkinAssetRuntime.onResourceReload();
+            }
             // One registration per distinct id; the catalogue is de-duplicated here
             // because addModels only accepts a collection of ids.
             Set<ResourceLocation> requested = new LinkedHashSet<>();
             for (var skin : HabiSkinApi.registrations()) {
+                // On-demand skins (custom loaders or standalone JSON assets) bypass startup ModelBakery
+                // completely so zero skin BakedQuads are eagerly baked during launch/reload.
+                if (onDemand && com.habitrain.lottery.client.asset.SkinAssetRuntime.supportsOnDemand(skin)) {
+                    continue;
+                }
                 // If the skin points at an already-registered item's own model (<ns>:item/<id>),
                 // Minecraft already bakes ModelResourceLocation(<ns>:<id>, "inventory"); reuse it
                 // instead of baking a duplicate standalone copy for hundreds of hat items.
@@ -91,8 +100,8 @@ public final class SkinClient {
             // Wrappers point at baked models, so they must be dropped whenever models are
             // (re)baked; otherwise a resource reload would animate yesterday's model.
             SkinAnimationModels.invalidate();
-            // Defer missing-model diagnostics until ReloadInstance finishes applying baked models.
-            pendingMissingModelAudit = true;
+            // Only run eager baked-model audit in legacy mode; on-demand mode checks JSON existence lazily.
+            pendingMissingModelAudit = !onDemand;
         });
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.getOverlay() != null || client.getModelManager() == null) return;
@@ -158,12 +167,19 @@ public final class SkinClient {
     }
 
     private static BakedModel modelForDefinition(SkinDefinition definition, boolean inHand, BakedModel fallback) {
-        BakedModel model = resolveModel(definition, inHand);
+        boolean effectiveInHand = inHand && supportsInHandVariant(definition.type());
+        BakedModel model = null;
+        if (com.habitrain.lottery.client.asset.SkinAssetRuntime.isEnabled()) {
+            model = com.habitrain.lottery.client.asset.SkinAssetRuntime.proxyModel(definition, effectiveInHand, fallback);
+        }
+        if (model == null) {
+            model = resolveModel(definition, inHand);
+        }
         if (model == null) return fallback;
         // Last step: hand the model to the skin-effects half, which wraps it when the
         // extension registered a SkinAnimation for this skin. A skin without one — every
         // v2-era skin — comes back untouched, so this cannot change existing looks.
-        return SkinAnimationModels.animate(definition, model, inHand && supportsInHandVariant(definition.type()));
+        return SkinAnimationModels.animate(definition, model, effectiveInHand);
     }
 
     private static boolean supportsInHandVariant(String type) {
@@ -224,8 +240,14 @@ public final class SkinClient {
     /** True when the base or the optional in-hand model exists for {@code type/id}. */
     public static boolean hasModel(String type, String id) {
         return HabiSkinApi.find(type, id)
-                .map(skin -> availability.computeIfAbsent(skin, definition -> resolveModel(definition, false) != null
-                        || (supportsInHandVariant(definition.type()) && resolveModel(definition, true) != null)))
+                .map(skin -> {
+                    if (com.habitrain.lottery.client.asset.SkinAssetRuntime.isEnabled()
+                            && com.habitrain.lottery.client.asset.SkinAssetRuntime.supportsOnDemand(skin)) {
+                        return true;
+                    }
+                    return availability.computeIfAbsent(skin, definition -> resolveModel(definition, false) != null
+                            || (supportsInHandVariant(definition.type()) && resolveModel(definition, true) != null));
+                })
                 .orElse(false);
     }
 

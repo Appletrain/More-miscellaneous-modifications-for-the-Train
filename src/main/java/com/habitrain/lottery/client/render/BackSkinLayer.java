@@ -45,8 +45,14 @@ public final class BackSkinLayer extends RenderLayer<AbstractClientPlayer, Playe
             pose.translate(attrs.backLayerOffsetX(), attrs.backLayerOffsetY(), attrs.backLayerOffsetZ());
             if (renderer != null && renderer.render(getParentModel(), pose, buffers, light, player,
                     limbSwing, limbSwingAmount, partialTick, ageInTicks, netHeadYaw, headPitch)) return;
-            var model = SkinClient.bakedModel(skin.model());
+            var model = SkinClient.modelForSkin("back", skin.id(), false, null);
             if (model == null) return;
+            var lazy = com.habitrain.lottery.client.asset.StandaloneSkinRenderer.unwrapLazy(model);
+            if (lazy != null && lazy.readyAsset() == null) {
+                com.habitrain.lottery.client.asset.SkinAssetRuntime.requestLoad(
+                        "back/" + skin.id(), com.habitrain.lottery.api.skin.client.asset.LoadPriority.DYNAMIC);
+                return;
+            }
             var stack = PREVIEW_CACHE.computeIfAbsent(skin.id(), id -> SkinItems.preview("back/" + id));
             getParentModel().body.translateAndRotate(pose);
             // Torso centre (6 pixels down), just behind its rear surface (2 pixels).
@@ -54,7 +60,7 @@ public final class BackSkinLayer extends RenderLayer<AbstractClientPlayer, Playe
             pose.translate(0.0F, 0.375F, 0.1875F);
             pose.scale(1.0F, -1.0F, -1.0F);
             Minecraft.getInstance().getItemRenderer().render(stack, ItemDisplayContext.FIXED, false,
-                    pose, buffers, light, OverlayTexture.NO_OVERLAY, SkinAnimationModels.animate(skin, model));
+                    pose, buffers, light, OverlayTexture.NO_OVERLAY, model);
         } finally { pose.popPose(); }
     }
 }

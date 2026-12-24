@@ -12,21 +12,48 @@ import net.minecraft.world.level.GameType;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.habitrain.lottery.HabiLotteryMod;
 import com.habitrain.lottery.storage.WorldLotteryPaths;
 import com.habitrain.lottery.title.TitleService;
-import io.wifi.starrailexpress.contract.record.TitleProviderSpi;
 
-public final class LotteryTitleProvider implements TitleProviderSpi {
-    @Override public boolean publicTitle() { return true; }
+import java.lang.reflect.Proxy;
 
-    @Override public void changed(Player player) {
+public final class LotteryTitleProvider {
+    public static void registerIfSupported() {
+        try {
+            Class<?> spiClass = Class.forName("io.wifi.starrailexpress.contract.record.TitleProviderSpi");
+            Object event = spiClass.getField("EVENT").get(null);
+            LotteryTitleProvider delegate = new LotteryTitleProvider();
+            Object proxy = Proxy.newProxyInstance(
+                    spiClass.getClassLoader(),
+                    new Class<?>[]{spiClass},
+                    (p, method, args) -> switch (method.getName()) {
+                        case "publicTitle" -> delegate.publicTitle();
+                        case "changed" -> {
+                            delegate.changed((Player) args[0]);
+                            yield null;
+                        }
+                        case "prefix" -> delegate.prefix((Player) args[0], (String) args[1]);
+                        default -> null;
+                    });
+            event.getClass().getMethod("register", Object.class).invoke(event, proxy);
+        } catch (ClassNotFoundException ignored) {
+            HabiLotteryMod.LOGGER.debug("Upstream TitleProviderSpi not present; skipping title SPI registration");
+        } catch (Throwable failure) {
+            HabiLotteryMod.LOGGER.warn("Failed registering optional TitleProviderSpi bridge", failure);
+        }
+    }
+
+    public boolean publicTitle() { return true; }
+
+    public void changed(Player player) {
         if (!(player instanceof ServerPlayer sp) || !WorldLotteryPaths.ready()
                 || TitleService.isApplyingLocal() || TitleService.isForceSyncing()) return;
         TitleService.persistFromComponent(sp);
         TitleService.forceResync(sp);
     }
 
-    @Override public Component prefix(Player player, String current) {
+    public Component prefix(Player player, String current) {
         boolean resting = isResting(player);
         if (current == null || current.isBlank()) return resting ? Component.empty() : null;
         if (!needsLiteral(current) && !resting) return null;

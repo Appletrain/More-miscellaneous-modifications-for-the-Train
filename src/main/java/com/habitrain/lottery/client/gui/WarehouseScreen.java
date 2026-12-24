@@ -64,6 +64,7 @@ public final class WarehouseScreen extends Screen {
 
     public static void clearArtCache() {
         ART_EXISTS_CACHE.clear();
+        com.habitrain.lottery.client.asset.SkinIconResolver.clearCache();
     }
 
     private boolean hasArtResource(ResourceLocation id) {
@@ -85,6 +86,10 @@ public final class WarehouseScreen extends Screen {
     private float previewYaw, previewPitch;
     private BakedModel measuredSkinModel;
     private SkinGeometry skinGeometry;
+    private com.habitrain.lottery.api.skin.client.asset.ScopeToken uiIconScope;
+    private com.habitrain.lottery.api.skin.client.asset.ScopeToken ui3dScope;
+    private List<String> activeIconEntries = List.of();
+    private String active3dEntry;
     private static final float YAW_SENSITIVITY = 0.03F, PITCH_SENSITIVITY = 0.02F, PITCH_LIMIT = 1.4F;
     private List<WarehouseEntry> inventory = List.of();
     private List<WarehouseRole> roles = List.of();
@@ -345,11 +350,47 @@ public final class WarehouseScreen extends Screen {
     }
 
     private void positionTiles() {
+        List<String> visibleSkins = new ArrayList<>();
+        int buffer = layout.rowHeight();
         for (Tile t : tiles) {
             t.setX(layout.tileX(t.index)); t.setY(layout.tileY(t.index, scroll));
             t.visible = t.getY() + t.getHeight() > layout.top() && t.getY() < layout.bottom();
             t.active = t.visible && detail == null && !transitioning() && !busy();
+            if ("skin".equals(t.entry.kind())
+                    && t.getY() + t.getHeight() > layout.top() - buffer
+                    && t.getY() < layout.bottom() + buffer) {
+                visibleSkins.add(t.entry.id());
+            }
         }
+        updateUiIconScope(visibleSkins);
+    }
+
+    private void updateUiIconScope(List<String> skinEntries) {
+        if (skinEntries.equals(activeIconEntries)) {
+            return;
+        }
+        var next = skinEntries.isEmpty() ? null
+                : com.habitrain.lottery.client.asset.SkinAssetRuntime.acquireScope(
+                        com.habitrain.lottery.api.skin.client.asset.AssetScopeKind.UI_ICON, skinEntries);
+        var prev = uiIconScope;
+        uiIconScope = next;
+        activeIconEntries = List.copyOf(skinEntries);
+        com.habitrain.lottery.client.asset.SkinAssetRuntime.releaseScope(prev);
+    }
+
+    private void updateUi3dScope(String skinEntry) {
+        String normalized = (skinEntry == null || skinEntry.isBlank() || skinEntry.endsWith("/default"))
+                ? null : skinEntry;
+        if (java.util.Objects.equals(normalized, active3dEntry)) {
+            return;
+        }
+        var next = normalized == null ? null
+                : com.habitrain.lottery.client.asset.SkinAssetRuntime.acquireScope(
+                        com.habitrain.lottery.api.skin.client.asset.AssetScopeKind.UI_3D, List.of(normalized));
+        var prev = ui3dScope;
+        ui3dScope = next;
+        active3dEntry = normalized;
+        com.habitrain.lottery.client.asset.SkinAssetRuntime.releaseScope(prev);
     }
 
     // =====================================================================
@@ -473,6 +514,7 @@ public final class WarehouseScreen extends Screen {
         detail = tile; detailAt = now(); detailClosing = false; detailScroll = 0; notice = "";
         draggingPreview = false; previewYaw = previewPitch = 0;
         measuredSkinModel = null; skinGeometry = null;
+        updateUi3dScope(tile != null && "skin".equals(tile.entry.kind()) ? tile.entry.id() : null);
         updateControls();
         setFocused(detailAction.visible ? detailAction : detailBack);
     }
@@ -486,6 +528,7 @@ public final class WarehouseScreen extends Screen {
         Tile previous = detail;
         detail = null; detailClosing = false; draggingPreview = false;
         detailBack.visible = detailAction.visible = false;
+        updateUi3dScope(null);
         if (previous != null && tiles.contains(previous)) setFocused(previous); else setFocused(null);
         updateControls();
     }
@@ -949,6 +992,20 @@ public final class WarehouseScreen extends Screen {
     /** Read the baked vertices once per model; display transforms may still animate each frame. */
     private SkinGeometry skinGeometry(BakedModel model) {
         if (model == measuredSkinModel && skinGeometry != null) return skinGeometry;
+        com.habitrain.lottery.api.skin.client.asset.SkinBoundsProvider provider =
+                com.habitrain.lottery.client.asset.StandaloneSkinRenderer.unwrapBoundsProvider(model);
+        if (provider != null) {
+            net.minecraft.world.phys.AABB box = provider.localBounds();
+            if (box != null) {
+                skinGeometry = new SkinGeometry(
+                        (float) box.minX, (float) box.minY, (float) box.minZ,
+                        (float) box.maxX, (float) box.maxY, (float) box.maxZ);
+                measuredSkinModel = model;
+                return skinGeometry;
+            }
+            // Streaming asset not ready yet; return conservative box without freezing measuredSkinModel.
+            return new SkinGeometry(0, 0, 0, 1, 1, 1);
+        }
         float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
         float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
         RandomSource random = RandomSource.create(42L);
@@ -1357,7 +1414,16 @@ public final class WarehouseScreen extends Screen {
     }
     @Override public boolean charTyped(char c, int modifiers) { return detail == null && !busy() && super.charTyped(c, modifiers); }
     @Override public void onClose() { if (minecraft != null) minecraft.setScreen(parent); }
-    @Override public void removed() { refreshAfterReturn = true; }
+    @Override public void removed() {
+        refreshAfterReturn = true;
+        com.habitrain.lottery.client.asset.SkinAssetRuntime.releaseScope(uiIconScope);
+        uiIconScope = null;
+        activeIconEntries = List.of();
+        com.habitrain.lottery.client.asset.SkinAssetRuntime.releaseScope(ui3dScope);
+        ui3dScope = null;
+        active3dEntry = null;
+        super.removed();
+    }
     @Override public boolean isPauseScreen() { return false; }
 
     // =====================================================================
@@ -1428,6 +1494,7 @@ public final class WarehouseScreen extends Screen {
         final WarehouseRole role;
         final ItemStack icon;
         final ResourceLocation art;
+        final int artPixels;
         final int accent;
         int index;
         float hover;
@@ -1443,12 +1510,27 @@ public final class WarehouseScreen extends Screen {
                 default -> (entry.color() & 0xFFFFFF) != 0 ? entry.color() : WarehouseTheme.NEUTRAL;
             };
             accent = 0xFF000000 | color;
-            String artId = role != null ? role.cardArt() : entry.kind().equals("card") ? entry.id() : null;
-            ResourceLocation candidate = artId != null ? ResourceLocation.fromNamespaceAndPath("habitrain_lottery", "textures/gui/cards/" + artId + ".png") : null;
-            if (entry.kind().equals("currency") && entry.id().equals("green_apples")) {
-                candidate = ResourceLocation.tryParse(entry.icon());
+            ResourceLocation resolvedArt = null;
+            int resolvedPixels = 128;
+            if (entry.kind().equals("skin")) {
+                ResourceLocation skinIcon = com.habitrain.lottery.client.asset.SkinIconResolver.resolve(entry.id());
+                if (skinIcon != null) {
+                    resolvedArt = skinIcon;
+                    resolvedPixels = 64;
+                }
+            } else {
+                String artId = role != null ? role.cardArt() : entry.kind().equals("card") ? entry.id() : null;
+                ResourceLocation candidate = artId != null ? ResourceLocation.fromNamespaceAndPath("habitrain_lottery", "textures/gui/cards/" + artId + ".png") : null;
+                if (entry.kind().equals("currency") && entry.id().equals("green_apples")) {
+                    candidate = ResourceLocation.tryParse(entry.icon());
+                    resolvedPixels = 32;
+                }
+                if (hasArtResource(candidate)) {
+                    resolvedArt = candidate;
+                }
             }
-            art = hasArtResource(candidate) ? candidate : null;
+            art = resolvedArt;
+            artPixels = resolvedPixels;
             ItemStack stack = ItemStack.EMPTY;
             if (entry.kind().equals("skin")) stack = SkinItems.preview(entry.id());
             if (stack.isEmpty()) {
@@ -1565,7 +1647,7 @@ public final class WarehouseScreen extends Screen {
             if (art != null) {
                 g.setColor(1, 1, 1, opacity);
                 try {
-                    int pixels = entry.kind().equals("currency") ? 32 : 128;
+                    int pixels = artPixels;
                     int s = Math.round(size);
                     g.blit(art, Math.round(cx - s / 2F), Math.round(cy - s / 2F), s, s, 0, 0, pixels, pixels, pixels, pixels);
                 } finally {

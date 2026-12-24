@@ -110,6 +110,26 @@ final class CrateOpenRibbonRenderer {
 
     static void drawReward(GuiGraphics g, CrateCatalog.RewardPreview reward, ItemStack stack,
                            float x, float y, float scale, float yaw, float roll, float tint, float alpha) {
+        if (reward != null && "skin".equals(reward.kind())) {
+            ResourceLocation flatIcon = com.habitrain.lottery.client.asset.SkinIconResolver.resolve(reward.id());
+            if (flatIcon != null) {
+                g.pose().pushPose();
+                try {
+                    g.pose().translate(x, y, 150);
+                    if (roll != 0.0F) g.pose().mulPose(Axis.ZP.rotationDegrees(roll));
+                    g.pose().scale(scale, scale, 1);
+                    g.setColor(tint, tint, tint, alpha);
+                    try {
+                        g.blit(flatIcon, -8, -8, 16, 16, 0.0F, 0.0F, 64, 64, 64, 64);
+                    } finally {
+                        g.setColor(1, 1, 1, 1);
+                    }
+                } finally {
+                    g.pose().popPose();
+                }
+                return;
+            }
+        }
         if (reward == null || "skin".equals(reward.kind())) {
             CrateArt.item(g, stack, x, y, scale, yaw, roll, tint, alpha);
             return;
@@ -131,6 +151,16 @@ final class CrateOpenRibbonRenderer {
         } finally {
             g.pose().popPose();
         }
+    }
+
+    /** Reveal stage renders winning skins in full 3D (preheated via UI_3D scope); non-skins keep 2D art. */
+    static void drawRevealReward(GuiGraphics g, CrateCatalog.RewardPreview reward, ItemStack stack,
+                                 float x, float y, float scale, float yaw, float roll, float tint, float alpha) {
+        if (reward == null || "skin".equals(reward.kind())) {
+            CrateArt.item(g, stack, x, y, scale, yaw, roll, tint, alpha);
+            return;
+        }
+        drawReward(g, reward, stack, x, y, scale, yaw, roll, tint, alpha);
     }
 
     private static ResourceLocation cardTexture(String cardId) {

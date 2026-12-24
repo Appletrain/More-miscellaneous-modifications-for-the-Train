@@ -69,9 +69,10 @@ public final class HabiLotteryMod implements ModInitializer {
         com.habitrain.lottery.skin.SkinComponents.register();
         com.habitrain.lottery.skin.SkinNetwork.register();
         com.habitrain.lottery.skin.BackSkinNetwork.register();
+        com.habitrain.lottery.skin.MatchSkinManifestNetwork.register();
         LotteryNetwork.registerServer();
         net.exmo.sre.record.MatchRecordStore.install(new com.habitrain.lottery.record.LotteryRecordProvider());
-        io.wifi.starrailexpress.contract.record.TitleProviderSpi.EVENT.register(new com.habitrain.lottery.bridge.LotteryTitleProvider());
+        com.habitrain.lottery.bridge.LotteryTitleProvider.registerIfSupported();
         RoleCardProviderSpi.EVENT.register(new com.habitrain.lottery.bridge.LotteryCardProvider());
         QuestEvents.ROUND_QUEST.register(DailyTaskTracker::onQuestFinished);
         QuestEvents.AFTER_MINIGAME.register((player, pos, reward, id) -> DailyTaskTracker.onQuestFinished(player, id));
@@ -89,6 +90,7 @@ public final class HabiLotteryMod implements ModInitializer {
         com.habitrain.lottery.network.DailyTaskAdminNetwork.register();
         com.habitrain.lottery.network.DailyShopNetwork.register();
         SkinStateCoordinator.registerLifecycle();
+        com.habitrain.lottery.bridge.MatchSkinBridge.register();
         // Skin effects API v1: thrown-projectile skin inheritance, impact dispatch and the
         // delayed-action queue behind SkinImpactContext#schedule.
         com.habitrain.lottery.bridge.SkinEffectRuntime.register();
@@ -173,6 +175,7 @@ public final class HabiLotteryMod implements ModInitializer {
                     BackpackJoinService.clearAll();
                     LotteryNetwork.onServerStopping();
                     SkinStateCoordinator.forgetAll();
+                    com.habitrain.lottery.bridge.MatchSkinBridge.reset();
                     com.habitrain.lottery.daily.config.DailyTaskTracker.reset();
                     com.habitrain.lottery.card.SelfSelectRoleConfigService.reset();
                     ActiveCardForces.clear();
