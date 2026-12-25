@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "bonus_rolls": 0.0,
+      "conditions": [
+        {
+          "condition": "minecraft:survives_explosion"
+        }
+      ],
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "conditions": [
+            {
+              "block": "habitrain_lottery:christmas_gift_billboard",
+              "condition": "minecraft:block_state_property",
+              "properties": {
+                "half": "lower"
+              }
+            }
+          ],
+          "name": "habitrain_lottery:christmas_gift_billboard"
+        }
+      ],
+      "rolls": 1.0
+    }
+  ],
+  "random_sequence": "habitrain_lottery:blocks/christmas_gift_billboard"
+}

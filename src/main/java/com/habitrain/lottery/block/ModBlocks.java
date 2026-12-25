@@ -20,6 +20,10 @@ public final class ModBlocks {
     public static final Block DAILY_TASK_BOARD = new DailyTaskBoardBlock();
     public static final Item DAILY_TASK_BOARD_ITEM = new BlockItem(DAILY_TASK_BOARD, new Item.Properties());
 
+    public static final Block CHRISTMAS_GIFT_BILLBOARD = new ChristmasGiftBillboardBlock();
+    public static final Item CHRISTMAS_GIFT_BILLBOARD_ITEM =
+            new BlockItem(CHRISTMAS_GIFT_BILLBOARD, new Item.Properties());
+
     private ModBlocks() {
     }
 
@@ -30,16 +34,20 @@ public final class ModBlocks {
         Registry.register(BuiltInRegistries.ITEM, id("mailbox"), MAILBOX_ITEM);
         Registry.register(BuiltInRegistries.BLOCK, id("daily_task_board"), DAILY_TASK_BOARD);
         Registry.register(BuiltInRegistries.ITEM, id("daily_task_board"), DAILY_TASK_BOARD_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK, id("christmas_gift_billboard"), CHRISTMAS_GIFT_BILLBOARD);
+        Registry.register(BuiltInRegistries.ITEM, id("christmas_gift_billboard"), CHRISTMAS_GIFT_BILLBOARD_ITEM);
 
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS).register(entries -> {
             entries.accept(LOGIN_CALENDAR_ITEM);
             entries.accept(MAILBOX_ITEM);
             entries.accept(DAILY_TASK_BOARD_ITEM);
+            entries.accept(CHRISTMAS_GIFT_BILLBOARD_ITEM);
         });
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.OP_BLOCKS).register(entries -> {
             entries.accept(LOGIN_CALENDAR_ITEM);
             entries.accept(MAILBOX_ITEM);
             entries.accept(DAILY_TASK_BOARD_ITEM);
+            entries.accept(CHRISTMAS_GIFT_BILLBOARD_ITEM);
         });
     }
 
