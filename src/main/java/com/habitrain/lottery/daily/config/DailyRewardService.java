@@ -14,7 +14,7 @@ import java.util.List;
 
 /**
  * Configured daily rewards use a stable player/task/day delivery intent and per-store receipts.
- * Mail delivery uses a stable letter ID. Titles remain immediate rewards in either delivery mode.
+ * Mail delivery uses a stable letter ID.
  * A failed stage retains the intent and does not consume the daily claim.
  */
 public final class DailyRewardService {
@@ -33,9 +33,8 @@ public final class DailyRewardService {
         if (GrantKeys.contains(store.getOrLoad(player), key)) return !store.isLoadFailed(player.getUUID());
         boolean delivered = com.habitrain.lottery.mail.RewardDelivery.grant(player, key, () -> {
             List<MailReward> rewards = new ArrayList<>();
-            List<String> titles = new ArrayList<>();
             for (DailyRewardEntry reward : task.rewards) {
-                if (DailyRewardEntry.TITLE.equals(reward.kind)) { titles.add(reward.id); continue; }
+                if (DailyRewardEntry.TITLE.equals(reward.kind)) { continue; }
                 MailReward converted = toMailReward(player, task, reward, epochDay);
                 if (converted == null) return null;
                 rewards.add(converted);
@@ -43,7 +42,7 @@ public final class DailyRewardService {
             boolean mail = "mail".equals(task.delivery) || MailService.blockedDuringMatch(player, rewards);
             MailDraft letter = mail && !rewards.isEmpty() ? new MailDraft("每日任务", "每日任务奖励：" + task.title,
                     "恭喜完成每日任务「" + task.title + "」，请查收附件奖励。", 0L, rewards) : null;
-            return new com.habitrain.lottery.mail.RewardDelivery.Plan(rewards, titles, letter);
+            return new com.habitrain.lottery.mail.RewardDelivery.Plan(rewards, letter);
         });
         if (!delivered) return false;
         return store.applyToPlayerWithRollback(player.getUUID(), data -> GrantKeys.tryConsume(data, key));
@@ -54,7 +53,7 @@ public final class DailyRewardService {
     }
 
     /**
-     * {@code null} for titles (handled separately) and for rewards that no longer resolve.
+     * {@code null} for rewards that no longer resolve.
      * {@code ownerId} salts the random-crate draw and names the owner in logs.
      */
     public static MailReward toMailReward(ServerPlayer player, String ownerId, DailyRewardEntry reward, long day) {

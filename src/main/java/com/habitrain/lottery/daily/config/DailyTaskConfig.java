@@ -44,10 +44,12 @@ public final class DailyTaskConfig {
     public interface Checks {
         boolean skinExists(String entry);
         boolean crateExists(String crateId);
+        default boolean allowLegacyTitleStrip() { return false; }
 
         Checks LENIENT = new Checks() {
             public boolean skinExists(String entry) { return true; }
             public boolean crateExists(String crateId) { return true; }
+            @Override public boolean allowLegacyTitleStrip() { return true; }
         };
     }
 
@@ -134,10 +136,44 @@ public final class DailyTaskConfig {
         if (!randomEnabled && randomPick <= 0) randomPick = DEFAULT_RANDOM_PICK;
         randomPick = Math.max(0, Math.min(MAX_TASKS, randomPick));
         Set<String> ids = new HashSet<>();
-        for (DailyTaskDefinition task : tasks) {
+        java.util.Iterator<DailyTaskDefinition> it = tasks.iterator();
+        while (it.hasNext()) {
+            DailyTaskDefinition task = it.next();
+            if (checks.allowLegacyTitleStrip() && stripLegacyTitleRewards(task.id, task.rewards)) {
+                if (task.rewards.isEmpty()) {
+                    com.habitrain.lottery.HabiLotteryMod.LOGGER.warn(
+                            "Skipping legacy daily task '{}' whose only rewards were retired titles", task.id);
+                    it.remove();
+                    continue;
+                }
+            }
             normalizeTask(task, checks);
             if (!ids.add(task.id)) throw invalid("duplicate_id", task.id);
         }
+    }
+
+    /**
+     * Removes retired {@code title} reward entries during lenient world-config loading so existing
+     * configs stay usable without failing validation.
+     *
+     * @return {@code true} if at least one legacy title reward was stripped
+     */
+    public static boolean stripLegacyTitleRewards(String ownerId, List<DailyRewardEntry> rewards) {
+        if (rewards == null || rewards.isEmpty()) return false;
+        boolean stripped = false;
+        java.util.Iterator<DailyRewardEntry> it = rewards.iterator();
+        while (it.hasNext()) {
+            DailyRewardEntry reward = it.next();
+            if (reward != null && DailyRewardEntry.TITLE.equalsIgnoreCase(trim(reward.kind))) {
+                it.remove();
+                stripped = true;
+            }
+        }
+        if (stripped) {
+            com.habitrain.lottery.HabiLotteryMod.LOGGER.warn(
+                    "Ignored retired title reward(s) in legacy daily entry '{}'", ownerId);
+        }
+        return stripped;
     }
 
     private static void normalizeTask(DailyTaskDefinition task, Checks checks) {
@@ -227,9 +263,6 @@ public final class DailyTaskConfig {
                 if (!DailyRewardEntry.RANDOM.equals(reward.id) && !checks.crateExists(reward.id))
                     throw invalid("unknown_crate", reward.id);
             }
-            case DailyRewardEntry.TITLE -> {
-                if (reward.id.length() > 32) throw invalid("bad_title_reward", taskId);
-            }
             default -> { }
         }
     }
@@ -247,7 +280,6 @@ public final class DailyTaskConfig {
                 case DailyRewardEntry.SKIN -> "皮肤";
                 case DailyRewardEntry.CRATE -> "箱子";
                 case DailyRewardEntry.KEY -> "钥匙";
-                case DailyRewardEntry.TITLE -> "称号「" + reward.id + "」";
                 default -> reward.kind;
             };
             out.append(name);

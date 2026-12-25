@@ -146,4 +146,32 @@ class DailyShopConfigTest {
         copy.shopPurchases.get("x").count = 5;
         assertEquals(1, data.shopPurchases.get("x").count);
     }
+
+    @Test
+    void lenientLoadStripsLegacyTitleGoodsAndStrictSaveRejectsThem() {
+        DailyShopConfig loaded = new DailyShopConfig();
+        DailyShopItem mixed = item("mixed");
+        mixed.rewards.add(new DailyRewardEntry(DailyRewardEntry.TITLE, "[Legacy]", 1));
+        DailyShopItem titleOnly = item("title_only");
+        titleOnly.rewards.clear();
+        titleOnly.rewards.add(new DailyRewardEntry(DailyRewardEntry.TITLE, "[Only]", 1));
+        loaded.items.add(mixed);
+        loaded.items.add(titleOnly);
+
+        assertEquals("ok", code(loaded));
+        assertEquals(1, loaded.items.size(), "title-only legacy shop item must be skipped on lenient load");
+        assertEquals("mixed", loaded.items.getFirst().id);
+        assertEquals(1, loaded.items.getFirst().rewards.size());
+
+        DailyShopConfig strictCfg = new DailyShopConfig();
+        DailyShopItem bad = item("strict_s");
+        bad.rewards.add(new DailyRewardEntry(DailyRewardEntry.TITLE, "[Reject]", 1));
+        strictCfg.items.add(bad);
+        DailyTaskConfig.Checks strict = new DailyTaskConfig.Checks() {
+            public boolean skinExists(String entry) { return true; }
+            public boolean crateExists(String crateId) { return true; }
+        };
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> strictCfg.normalize(strict));
+        assertEquals("bad_reward:strict_s", ex.getMessage());
+    }
 }

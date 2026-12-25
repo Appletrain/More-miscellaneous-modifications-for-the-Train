@@ -68,7 +68,6 @@ public final class WorldLotteryPaths {
         // Shutdown flushes before unbinding. Never carry cached assets (or failure
         // flags) into another world, and never flush them against a new root.
         PlayerLotteryStore.get().reset();
-        com.habitrain.lottery.title.LocalTitleStore.get().reset();
     }
 
     /** Alias for {@link #clear()} used by shutdown. */

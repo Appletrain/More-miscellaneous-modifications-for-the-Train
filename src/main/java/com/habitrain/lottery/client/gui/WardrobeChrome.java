@@ -508,40 +508,6 @@ final class WardrobeChrome {
         geo.end();
     }
 
-    /** Draws a luxury chamfered brass nameplate preview inside the mirror stage for the Titles tab. */
-    static void drawTitleStagePlaque(GuiGraphics g, Font font, int stageX, int stageTop, int stageW, int stageBottom,
-                                     Component titleDisplay, boolean isNoTitle, String playerName) {
-        int stageH = stageBottom - stageTop;
-        int plaqueW = Math.max(76, stageW - 16);
-        int plaqueH = Math.min(34, Math.max(24, stageH / 3));
-        int px = stageX + (stageW - plaqueW) / 2;
-        int py = stageTop + Math.max(8, (stageH - plaqueH) * 2 / 3);
-
-        QuadBatch geo = QuadBatch.begin(g);
-        geo.chamferOctagonV(px, py, plaqueW, plaqueH, 3.0f, 0xF015223E, 0xF80B1224);
-        geo.chamferOutline(px, py, plaqueW, plaqueH, 3.0f, 0.9f, BRASS, BRASS_HI, BRASS_DIM);
-        geo.diamond(px + 5.5f, py + plaqueH * 0.5f, 1.7f, 1.7f, BRASS_HI);
-        geo.diamond(px + plaqueW - 5.5f, py + plaqueH * 0.5f, 1.7f, 1.7f, BRASS_HI);
-        geo.end();
-
-        Component sample = isNoTitle
-                ? Component.literal(playerName).withColor(TEXT_CHAMPAGNE & 0xFFFFFF)
-                : Component.literal("[").withColor(BRASS & 0xFFFFFF)
-                        .append(titleDisplay.copy())
-                        .append(Component.literal("] ").withColor(BRASS & 0xFFFFFF))
-                        .append(Component.literal(playerName).withColor(TEXT_CHAMPAGNE & 0xFFFFFF));
-        String plain = sample.getString();
-        int maxW = Math.max(20, plaqueW - 18);
-        int ty = py + (plaqueH - 8) / 2;
-        if (font.width(sample) <= maxW) {
-            g.drawString(font, sample, px + (plaqueW - font.width(sample)) / 2, ty, TEXT_CHAMPAGNE, false);
-        } else {
-            String clipped = clipPlain(font, plain, maxW);
-            g.drawString(font, clipped, px + (plaqueW - font.width(clipped)) / 2, ty,
-                    isNoTitle ? TEXT_SECONDARY : BRASS_HI, false);
-        }
-    }
-
     /** Renders every chamfered brass button variant with crisp 1.0x integer-pixel labels & vector glyphs. */
     static void drawButton(GuiGraphics g, Font font, int x, int y, int w, int h,
                            Component message, ButtonRole role, boolean active, boolean chosen,

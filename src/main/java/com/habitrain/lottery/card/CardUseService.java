@@ -97,7 +97,7 @@ public final class CardUseService {
             if (!self && !inventory && (type == null || type == FactionCardType.NONE)) return;
             DailyFactionCardService.hasReachedLimit(player); // Normalize the faction quota day.
             List<RoleCandidate> candidates = new ArrayList<>();
-            if (self) {
+            if (self && SelfSelectRoleConfigService.cardUseEnabled()) {
                 // 标记已被本局其他玩家占用的职业：客户端据此置灰，避免玩家点到一个
                 // 服务端必然拒绝的角色（只能靠聊天栏报错逐个试错）。
                 java.util.Set<ResourceLocation> reserved = SelfSelectForces.reservedRoles();
@@ -125,6 +125,10 @@ public final class CardUseService {
         if (player == null) return;
         try {
             if (!PlayerLotteryStore.get().isTakeoverActive() || rejectIfNotLobby(player)) return;
+            if (rejectIfCardsDisabled(player)) {
+                handleRequest(player, INVENTORY_KEY);
+                return;
+            }
             if (LIMIT_BREAK_KEY.equals(questKey) && "bonus".equals(mode)) {
                 if (!LimitBreakCardService.useFromBackpack(player)) {
                     player.sendSystemMessage(Component.translatable("message.habitrain_lottery.limit_break.use_failed"), true);
@@ -159,7 +163,7 @@ public final class CardUseService {
             player.sendSystemMessage(Component.translatable("message.habitrain_lottery.card.storage_unavailable"), true);
             return false;
         }
-        if (rejectIfNotLobby(player)) {
+        if (rejectIfNotLobby(player) || rejectIfCardsDisabled(player)) {
             return false;
         }
         if (LocalBackpackStore.loadResult(uuid).corrupt()) {
@@ -486,6 +490,12 @@ public final class CardUseService {
     // =====================================================================
     // Helpers
     // =====================================================================
+
+    private static boolean rejectIfCardsDisabled(ServerPlayer player) {
+        if (SelfSelectRoleConfigService.cardUseEnabled()) return false;
+        player.sendSystemMessage(Component.translatable("message.habitrain_lottery.card.disabled"), true);
+        return true;
+    }
 
     /**
      * Shared Request/Confirm gate: running game, spectator, or rest-area.

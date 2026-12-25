@@ -629,17 +629,6 @@ public abstract class AbstractSplitFormManageScreen<D> extends Screen {
                     }));
                 }
             }).bounds(x, fy(), w, 20).tooltip(Tooltip.create(crateTooltip)).build());
-            case DailyRewardEntry.TITLE -> {
-                EditBox box = place(new EditBox(font, x, fy(), w, 20, DailyTaskUiText.tr("reward.kind.title")));
-                box.setMaxLength(32);
-                box.setValue(reward.id);
-                box.setHint(DailyTaskUiText.tr("reward.title_hint"));
-                box.setTooltip(Tooltip.create(DailyTaskUiText.tr("reward.title_tooltip")));
-                box.setResponder(v -> {
-                    reward.id = v;
-                    touchState();
-                });
-            }
             default -> place(Button.builder(DailyTaskUiText.tr("reward.no_id"), b -> { })
                     .bounds(x, fy(), w, 20).build()).active = false;
         }

@@ -5,6 +5,7 @@ import com.habitrain.core.api.network.C2SRateLimiter;
 import com.habitrain.lottery.HabiLotteryMod;
 import com.habitrain.lottery.PlayerStateGate;
 import com.habitrain.lottery.card.CardUseService;
+import com.habitrain.lottery.card.SelfSelectRoleConfigService;
 import com.habitrain.lottery.mail.MailService;
 import com.habitrain.lottery.meta.MenuGateServerBridge;
 import com.habitrain.lottery.storage.PlayerLotteryStore;
@@ -29,8 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>Client receivers and C2S send helpers live in {@code com.habitrain.lottery.client.LotteryClientNetwork}.
  * Payload records and client state snapshots live in top-level classes in {@code com.habitrain.lottery.network}.
- * Server admin and title business handlers live in {@link LotteryAdminServerHandlers} and
- * {@link LotteryTitleServerHandlers}.
+ * Server admin business handlers live in {@link LotteryAdminServerHandlers}.
  */
 public final class LotteryNetwork {
     public static final int ADMIN_C2S_JSON_MAX_CHARS = ChunkedJsonTransfer.C2S_CHUNK_CHARS;
@@ -54,10 +54,6 @@ public final class LotteryNetwork {
         PayloadTypeRegistry.playC2S().register(MailComposeC2SPayload.TYPE, MailComposeC2SPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(MailboxClaimC2S.TYPE, MailboxClaimC2S.CODEC);
         PayloadTypeRegistry.playC2S().register(MailboxRequestC2S.TYPE, MailboxRequestC2S.CODEC);
-        PayloadTypeRegistry.playC2S().register(TitleCatalogSaveC2S.TYPE, TitleCatalogSaveC2S.CODEC);
-        PayloadTypeRegistry.playC2S().register(TitlePlayerModifyC2S.TYPE, TitlePlayerModifyC2S.CODEC);
-        PayloadTypeRegistry.playC2S().register(TitleSnapshotRequestC2S.TYPE, TitleSnapshotRequestC2S.CODEC);
-        PayloadTypeRegistry.playC2S().register(TitlePlayerPageRequestC2S.TYPE, TitlePlayerPageRequestC2S.CODEC);
         PayloadTypeRegistry.playC2S().register(CardUseRequestC2S.TYPE, CardUseRequestC2S.CODEC);
         PayloadTypeRegistry.playC2S().register(CardUseConfirmC2S.TYPE, CardUseConfirmC2S.CODEC);
 
@@ -69,9 +65,8 @@ public final class LotteryNetwork {
         PayloadTypeRegistry.playS2C().register(OpenMailComposeS2C.TYPE, OpenMailComposeS2C.CODEC);
         PayloadTypeRegistry.playS2C().register(OpenMailboxS2C.TYPE, OpenMailboxS2C.CODEC);
         PayloadTypeRegistry.playS2C().register(MailboxListS2C.TYPE, MailboxListS2C.CODEC);
-        PayloadTypeRegistry.playS2C().register(TitleSnapshotS2C.TYPE, TitleSnapshotS2C.CODEC);
-        PayloadTypeRegistry.playS2C().register(TitlePlayerPageS2C.TYPE, TitlePlayerPageS2C.CODEC);
         PayloadTypeRegistry.playS2C().register(CardUseMenuS2C.TYPE, CardUseMenuS2C.CODEC);
+        PayloadTypeRegistry.playS2C().register(CardUsePolicyS2C.TYPE, CardUsePolicyS2C.CODEC);
     }
 
     public static void registerServer() {
@@ -182,66 +177,6 @@ public final class LotteryNetwork {
                     }
                     sendMailboxList(player);
                 }));
-        ServerPlayNetworking.registerGlobalReceiver(TitleCatalogSaveC2S.TYPE, (payload, context) ->
-                context.server().execute(() -> {
-                    ServerPlayer player = context.player();
-                    if (player == null || player.hasDisconnected()) return;
-                    boolean authorized = AdminAuth.isAuthorizedOp(player);
-                    ChunkedJsonTransfer.GateResult<Long> gate = ChunkedJsonTransfer.acceptAuthorizedC2S(
-                            player.getUUID(),
-                            "title_catalog_save",
-                            authorized,
-                            () -> rateLimited(player, "title_catalog_save", 2000),
-                            payload.json(),
-                            payload.transferId(),
-                            payload.chunkIndex(),
-                            payload.chunkCount(),
-                            payload.expectedRevision());
-                    if (gate.status() == ChunkedJsonTransfer.GateStatus.UNAUTHORIZED) {
-                        if (!rateLimited(player, "title_catalog_save_unauth", 1000)) {
-                            LotteryTitleServerHandlers.sendCatalogAuthDenied(player);
-                        }
-                        return;
-                    }
-                    if (gate.status() == ChunkedJsonTransfer.GateStatus.RATE_LIMITED) {
-                        sendRateLimitedAdminResult(player);
-                        return;
-                    }
-                    if (gate.status() == ChunkedJsonTransfer.GateStatus.COMPLETED) {
-                        LotteryTitleServerHandlers.handleTitleCatalogSave(
-                                player, gate.json(), gate.metadata());
-                    }
-                }));
-        ServerPlayNetworking.registerGlobalReceiver(TitlePlayerModifyC2S.TYPE, (payload, context) ->
-                context.server().execute(() -> {
-                    ServerPlayer player = context.player();
-                    if (player == null || player.hasDisconnected()) return;
-                    if (rateLimited(player, "title_player_mod", 1000)) {
-                        sendRateLimitedAdminResult(player);
-                        return;
-                    }
-                    LotteryTitleServerHandlers.handleTitlePlayerModify(player, payload);
-                }));
-        ServerPlayNetworking.registerGlobalReceiver(TitleSnapshotRequestC2S.TYPE, (payload, context) ->
-                context.server().execute(() -> {
-                    ServerPlayer player = context.player();
-                    if (player == null || player.hasDisconnected()) return;
-                    if (rateLimited(player, "title_snapshot_req", 1000)) {
-                        sendRateLimitedAdminResult(player);
-                        return;
-                    }
-                    LotteryTitleServerHandlers.handleTitleSnapshotRequest(player);
-                }));
-        ServerPlayNetworking.registerGlobalReceiver(TitlePlayerPageRequestC2S.TYPE, (payload, context) ->
-                context.server().execute(() -> {
-                    ServerPlayer player = context.player();
-                    if (player == null || player.hasDisconnected()) return;
-                    if (rateLimited(player, "title_player_page_req", 350)) {
-                        sendRateLimitedAdminResult(player);
-                        return;
-                    }
-                    LotteryTitleServerHandlers.handleTitlePlayerPageRequest(player, payload);
-                }));
 
         ServerPlayNetworking.registerGlobalReceiver(CardUseRequestC2S.TYPE, (payload, context) ->
                 context.server().execute(() -> {
@@ -264,6 +199,7 @@ public final class LotteryNetwork {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             if (!FakePlayerGuards.isFakePlayer(handler.player)) {
                 sendOpStatus(handler.player);
+                sendIfSupported(handler.player, new CardUsePolicyS2C(SelfSelectRoleConfigService.cardUseEnabled()));
             }
         });
         ServerTickEvents.END_SERVER_TICK.register(LotteryNetwork::syncOpStatusOnTick);
@@ -309,17 +245,9 @@ public final class LotteryNetwork {
             return false;
         }
         try {
-            if (payload instanceof TitlePlayerPageS2C page
-                    && TitlePageTransfer.LOGICAL_PAGE.equals(page.transferId())) {
-                return sendChunks(player, TitlePageTransfer.chunks(page));
-            }
             if (payload instanceof PlayerListS2C list
                     && ChunkedJsonTransfer.LOGICAL_TRANSFER.equals(list.transferId())) {
                 return sendChunks(player, list.toWireChunks());
-            }
-            if (payload instanceof TitleSnapshotS2C snap
-                    && ChunkedJsonTransfer.LOGICAL_TRANSFER.equals(snap.transferId())) {
-                return sendChunks(player, snap.toWireChunks());
             }
             if (payload instanceof CrateNetwork.CatalogS2C cat
                     && ChunkedJsonTransfer.LOGICAL_TRANSFER.equals(cat.transferId())) {
@@ -424,7 +352,6 @@ public final class LotteryNetwork {
     public static void clearRateLimits(UUID playerId) {
         MailboxPages.forget(playerId);
         LotteryAdminServerHandlers.forget(playerId);
-        LotteryTitleServerHandlers.forget(playerId);
         ChunkedJsonTransfer.clearPlayer(playerId);
         if (playerId == null) return;
         LAST_SENT_OP_STATUS.remove(playerId);
@@ -439,13 +366,8 @@ public final class LotteryNetwork {
         LAST_SENT_OP_STATUS.clear();
         MailboxPages.clearAll();
         LotteryAdminServerHandlers.clearAll();
-        LotteryTitleServerHandlers.clearAll();
         ChunkedJsonTransfer.clearAll();
         lastOpSyncTick = -1;
-    }
-
-    public static void sendTitleSnapshot(ServerPlayer player) {
-        LotteryTitleServerHandlers.sendTitleSnapshot(player);
     }
 
     public static void sendOpStatus(ServerPlayer player) {

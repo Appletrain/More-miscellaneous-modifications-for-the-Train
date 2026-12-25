@@ -45,8 +45,7 @@ import java.util.Optional;
  * <p>Browsing is local; equipped state and weapon sound preferences are strictly server-authoritative.</p>
  */
 public final class SkinWardrobeScreen extends Screen {
-    private static final String[] TYPES = {"knife", "revolver", "bat", "grenade", "hat", "back", "title"};
-    private static final ItemStack NAME_TAG_ICON = new ItemStack(Items.NAME_TAG);
+    private static final String[] TYPES = {"knife", "revolver", "bat", "grenade", "hat", "back"};
     private static final ItemStack BARRIER_ICON = new ItemStack(Items.BARRIER);
     public static void clearArtCache() {
         com.habitrain.lottery.client.asset.SkinIconResolver.clearCache();
@@ -79,8 +78,6 @@ public final class SkinWardrobeScreen extends Screen {
     private String pendingSoundType, pendingSoundId;
     private boolean pendingSoundEnabled;
     private long pendingSoundAt;
-    private String titleEquipped = "";
-    private List<String> knownTitles = List.of();
     private long openedAt = -1L, requestAt, pendingAt;
     private int attempts;
     private long ownedCount, totalCount;
@@ -107,9 +104,8 @@ public final class SkinWardrobeScreen extends Screen {
     }
 
     private String type() { return TYPES[typeIndex]; }
-    private boolean titles() { return "title".equals(type()); }
     private Component category(String type) {
-        return "title".equals(type) ? text("titles") : Component.translatable("skin.habitrain_lottery.type." + type);
+        return Component.translatable("skin.habitrain_lottery.type." + type);
     }
 
     /**
@@ -268,8 +264,6 @@ public final class SkinWardrobeScreen extends Screen {
 
         if (!initialized) {
             initialized = true;
-            knownTitles = WardrobeExtras.titles();
-            titleEquipped = WardrobeExtras.equippedTitle();
             requestCatalog();
         }
         refreshCatalog();
@@ -302,14 +296,14 @@ public final class SkinWardrobeScreen extends Screen {
     /** Called on the client thread after the authoritative catalog has been replaced. */
     public void refresh() {
         received = true;
-        if (pendingId != null && !"title".equals(pendingType)) {
+        if (pendingId != null) {
             boolean applied = "default".equals(pendingId)
                     ? SkinClient.entries().stream().noneMatch(e -> e.type().equals(pendingType) && e.equipped())
                     : SkinClient.entries().stream().anyMatch(e -> e.type().equals(pendingType)
                             && e.id().equals(pendingId) && e.equipped());
             setNotice(applied ? "saved" : "unchanged");
             pendingId = null;
-        } else if (pendingId == null && pendingSoundId == null) {
+        } else if (pendingSoundId == null) {
             setNotice("hint");
         }
         if (layout != null) refreshCatalog();
@@ -327,17 +321,7 @@ public final class SkinWardrobeScreen extends Screen {
 
     private void refreshCatalog() {
         List<Entry> list = new ArrayList<>();
-        if (titles()) {
-            // Upstream only accepts owned title IDs; do not offer an unsupported clear request.
-            if (titleEquipped.isBlank()) {
-                list.add(new Entry("default", text("no_title"), true, true, true,
-                        WardrobeChrome.BRASS, NAME_TAG_ICON, null, null));
-            }
-            for (String id : knownTitles.stream().filter(s -> s != null && !s.isBlank()).distinct().toList()) {
-                list.add(new Entry(id, Component.translatableWithFallback(id, id), true,
-                        id.equals(titleEquipped), true, WardrobeChrome.BRASS, NAME_TAG_ICON, null, null));
-            }
-        } else if (received) {
+        if (received) {
             boolean hasEquipped = SkinClient.entries().stream().anyMatch(e -> e.type().equals(type()) && e.equipped());
             list.add(new Entry("default", text("default"), true, !hasEquipped, true,
                     WardrobeChrome.TEXT_SECONDARY, defaultIcon(), null, null));
@@ -372,12 +356,10 @@ public final class SkinWardrobeScreen extends Screen {
                     .thenComparing(e -> !e.owned())
                     .thenComparing(comparator);
         }
-        if (!titles()) {
-            // Keep the default appearance first and quality groups intact in both sort modes.
-            comparator = Comparator.comparing((Entry e) -> !"default".equals(e.id()))
-                    .thenComparing(Entry::quality, Comparator.nullsLast(Comparator.reverseOrder()))
-                    .thenComparing(comparator);
-        }
+        // Keep the default appearance first and quality groups intact in both sort modes.
+        comparator = Comparator.comparing((Entry e) -> !"default".equals(e.id()))
+                .thenComparing(Entry::quality, Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(comparator);
         visible = catalog.stream()
                 .filter(e -> filter == 0 || (filter == 1 ? e.owned() : !e.owned()))
                 .filter(e -> e.id().toLowerCase(Locale.ROOT).contains(term)
@@ -394,11 +376,7 @@ public final class SkinWardrobeScreen extends Screen {
     }
 
     private ItemStack defaultIcon() {
-        return switch (type()) {
-            case "title" -> NAME_TAG_ICON;
-            case "back" -> BARRIER_ICON;
-            default -> SkinItems.defaultStack(type());
-        };
+        return "back".equals(type()) ? BARRIER_ICON : SkinItems.defaultStack(type());
     }
 
     /** Stack shown on the model: the type's real item, carrying the selected skin component. */
@@ -415,7 +393,7 @@ public final class SkinWardrobeScreen extends Screen {
         return "hat".equals(type()) ? previewStack(entry) : ItemStack.EMPTY;
     }
 
-    private boolean model3d() { return view3d && !titles() && PlayerPreview.available(); }
+    private boolean model3d() { return view3d && PlayerPreview.available(); }
     private int pages() { return Math.max(1, (visible.size() + layout.pageSize() - 1) / layout.pageSize()); }
 
     private void refreshSelectedEntry() {
@@ -438,7 +416,7 @@ public final class SkinWardrobeScreen extends Screen {
 
     /** Resolves external card text (author / event badge) or legacy v1 description for showcase display. */
     private Component resolveAttribution(Entry entry) {
-        if (entry == null || titles()) return null;
+        if (entry == null) return null;
         Optional<Component> cardText = SkinCardText.find(type(), entry.id());
         if (cardText.isPresent() && !cardText.get().getString().isBlank()) {
             return cardText.get();
@@ -487,7 +465,7 @@ public final class SkinWardrobeScreen extends Screen {
 
     private void updateUiIconScope(int start) {
         List<String> iconEntries = new ArrayList<>();
-        if (!titles() && layout != null) {
+        if (layout != null) {
             int limit = Math.min(visible.size(), start + layout.pageSize() * 2);
             for (int i = start; i < limit; i++) {
                 String id = visible.get(i).id();
@@ -506,7 +484,7 @@ public final class SkinWardrobeScreen extends Screen {
 
     private void update3dPreviewScope() {
         Entry entry = selectedEntry();
-        String target = (!titles() && model3d() && entry != null && !"default".equals(entry.id()))
+        String target = (model3d() && entry != null && !"default".equals(entry.id()))
                 ? (type() + "/" + entry.id())
                 : null;
         if (Objects.equals(target, active3dEntry)) {
@@ -524,9 +502,7 @@ public final class SkinWardrobeScreen extends Screen {
     private void updateControls() {
         Entry entry = selectedEntry();
         update3dPreviewScope();
-        boolean connected = titles()
-                ? WardrobeExtras.canEquipTitle()
-                : received && ClientPlayNetworking.canSend(SkinNetwork.Request.TYPE);
+        boolean connected = received && ClientPlayNetworking.canSend(SkinNetwork.Request.TYPE);
         equip.active = pendingId == null && pendingSoundId == null && connected
                 && entry != null && entry.owned() && entry.available() && !entry.equipped();
 
@@ -553,11 +529,11 @@ public final class SkinWardrobeScreen extends Screen {
             equip.setMessage(text("equip"));
         }
 
-        sound.visible = entry != null && !titles() && SkinSounds.supports(type(), entry.id());
+        sound.visible = entry != null && SkinSounds.supports(type(), entry.id());
         sound.active = sound.visible && pendingId == null && pendingSoundId == null
                 && SkinClient.soundPreferencesReady() && ClientPlayNetworking.canSend(SkinNetwork.SoundRequest.TYPE);
         int actionWidth = layout.detailWidth() - 16;
-        updateExtensionAction(sound.visible || titles() || entry == null ? null
+        updateExtensionAction(sound.visible || entry == null ? null
                 : ResourceLocation.tryBuild(HabiLotteryMod.MOD_ID, type() + "/" + entry.id()));
         if (sound.visible) {
             int equipW = Math.max(48, (actionWidth - 4) * 54 / 100);
@@ -585,9 +561,7 @@ public final class SkinWardrobeScreen extends Screen {
         filterButton.setMessage(text("filter." + filter));
 
         sortButton.chosen = sortByName;
-        sortButton.setMessage(text(titles()
-                ? (sortByName ? "sort.name" : "sort.owned")
-                : (sortByName ? "sort.quality_name" : "sort.quality")));
+        sortButton.setMessage(text(sortByName ? "sort.quality_name" : "sort.quality"));
 
         hats.visible = "hat".equals(type());
         int hatMode = WardrobeExtras.hatMode();
@@ -595,15 +569,15 @@ public final class SkinWardrobeScreen extends Screen {
         hats.chosen = hatMode != 0;
         hats.setMessage(text("hats." + hatMode));
 
-        view.visible = !titles();
-        view.active = !titles();
+        view.visible = true;
+        view.active = true;
         view.chosen = view3d;
         view.setMessage(text(view3d ? "view.3d" : "view.2d"));
         view.setX(stageLeft() + stageWidth() - view.getWidth() - 4);
         view.setY(stageTop(entry) + 4);
 
         if (search != null) {
-            boolean noMatch = !query.isBlank() && visible.isEmpty() && (received || titles());
+            boolean noMatch = !query.isBlank() && visible.isEmpty() && received;
             search.setTextColor(noMatch ? WardrobeChrome.TEXT_CORAL : WardrobeChrome.TEXT_CHAMPAGNE);
         }
 
@@ -642,8 +616,7 @@ public final class SkinWardrobeScreen extends Screen {
         pendingType = type();
         pendingAt = Util.getMillis();
         setNotice("saving");
-        if (titles()) WardrobeExtras.equipTitle("default".equals(entry.id()) ? "" : entry.id());
-        else ClientPlayNetworking.send(new SkinNetwork.Request(type(), entry.id()));
+        ClientPlayNetworking.send(new SkinNetwork.Request(type(), entry.id()));
         updateControls();
     }
 
@@ -653,18 +626,6 @@ public final class SkinWardrobeScreen extends Screen {
         if (!received && attempts < 3 && now - requestAt > 1200) sendRefresh();
         if (!received && attempts >= 3 && now - requestAt > 4000) {
             setNotice(ClientPlayNetworking.canSend(SkinNetwork.Request.TYPE) ? "timeout" : "unavailable");
-        }
-        var latestTitles = WardrobeExtras.titles();
-        String latestEquipped = WardrobeExtras.equippedTitle();
-        if (!knownTitles.equals(latestTitles) || !titleEquipped.equals(latestEquipped)) {
-            knownTitles = latestTitles;
-            titleEquipped = latestEquipped;
-            if ("title".equals(pendingType) && pendingId != null
-                    && ("default".equals(pendingId) ? latestEquipped.isBlank() : latestEquipped.equals(pendingId))) {
-                pendingId = null;
-                setNotice("saved");
-            }
-            if (titles()) refreshCatalog();
         }
         if (pendingId != null && now - pendingAt > 5000) {
             pendingId = null;
@@ -809,17 +770,13 @@ public final class SkinWardrobeScreen extends Screen {
         // 2) Compute header right-hand collection badge geometry (coexists smoothly with hats toggle!)
         int rightAnchor = (hats != null && hats.visible ? hats.getX() : closeButton.getX()) - 6;
         int minTitleRight = layout.x() + layout.padX() + 14 + font.width(title) + 10;
-        String fullBadgeText = !received && !titles()
+        String fullBadgeText = !received
                 ? text("loading").getString()
-                : titles()
-                        ? text("titles_count", totalCount).getString()
-                        : text("collection_ex", ownedCount, totalCount).getString();
-        String compactBadgeText = titles()
-                ? String.valueOf(totalCount)
-                : (ownedCount + " / " + totalCount);
+                : text("collection_ex", ownedCount, totalCount).getString();
+        String compactBadgeText = ownedCount + " / " + totalCount;
         String chosenBadgeText = fullBadgeText;
         int desiredBadgeW = font.width(chosenBadgeText) + 16;
-        if (rightAnchor - desiredBadgeW < minTitleRight && (!received && !titles() ? false : true)) {
+        if (rightAnchor - desiredBadgeW < minTitleRight && received) {
             chosenBadgeText = compactBadgeText;
             desiredBadgeW = font.width(chosenBadgeText) + 16;
         }
@@ -842,11 +799,11 @@ public final class SkinWardrobeScreen extends Screen {
         if (showBadge) {
             float ratio = totalCount > 0 ? (float) ownedCount / (float) totalCount : 1.0f;
             WardrobeChrome.drawCollectionBadge(g, font, badgeX, badgeY, badgeW, badgeH,
-                    chosenBadgeText, ratio, received && !titles(), badgeHovered);
+                    chosenBadgeText, ratio, received, badgeHovered);
         }
 
         // 5) Sunken midnight search well (drawn before EditBox text)
-        boolean noMatch = !query.isBlank() && visible.isEmpty() && (received || titles());
+        boolean noMatch = !query.isBlank() && visible.isEmpty() && received;
         WardrobeChrome.drawSearchWell(g, font, searchWellX, searchWellY, searchWellW, searchWellH,
                 search != null && search.isFocused(), !query.isEmpty(), noMatch, overSearchClear(mouseX, mouseY));
 
@@ -859,7 +816,7 @@ public final class SkinWardrobeScreen extends Screen {
 
         // 8) Empty vitrine state message (1.0x crisp typography)
         if (visible.isEmpty()) {
-            Component empty = !received && !titles() ? text("loading") : text("no_results");
+            Component empty = !received ? text("loading") : text("no_results");
             int ty = layout.gridY() + Math.max(12, layout.contentHeight() / 2 - 10);
             for (var line : font.split(empty, layout.gridWidth() - 20)) {
                 int lx = layout.gridX() + (layout.gridWidth() - font.width(line)) / 2;
@@ -873,7 +830,7 @@ public final class SkinWardrobeScreen extends Screen {
         WardrobeChrome.drawPagePill(g, font, layout.gridX() + 25, footerBtnY, 50, 18,
                 (page + 1) + " / " + pages());
 
-        Component status = received && catalog.size() == 1 && query.isBlank() && !titles() && pendingId == null
+        Component status = received && catalog.size() == 1 && query.isBlank() && pendingId == null
                 ? text("empty_catalog") : notice;
         int statusLeft = reload.getX() + reload.getWidth() + 10;
         int statusRight = backButton.getX() - 8;
@@ -891,7 +848,7 @@ public final class SkinWardrobeScreen extends Screen {
         }
 
         // 10) Auxiliary hover tooltips for non-widget chrome plaques
-        if (badgeHovered && !titles() && received) {
+        if (badgeHovered && received) {
             g.renderTooltip(font, text("collection_hint"), mouseX, mouseY);
         } else if (detailNameplateTooltip != null && !detailNameplateTooltip.isEmpty()) {
             g.renderComponentTooltip(font, detailNameplateTooltip, mouseX, mouseY);
@@ -939,7 +896,7 @@ public final class SkinWardrobeScreen extends Screen {
         if (twoRowMeta) {
             Component tierLine = entry.quality() != null
                     ? SkinQualityStyle.label(entry.quality())
-                    : (titles() ? text("titles") : text("default_issue"));
+                    : text("default_issue");
             clippedComponent(g, tierLine, x + 16, metaY, w - 24,
                     entry.quality() != null ? diamondCol : WardrobeChrome.TEXT_SECONDARY);
             clippedComponent(g, attribution, x + 9, y + 31, w - 18, WardrobeChrome.TEXT_CHAMPAGNE);
@@ -954,13 +911,13 @@ public final class SkinWardrobeScreen extends Screen {
             } else if (attribution != null) {
                 combined = attribution;
             } else {
-                combined = titles() ? text("titles") : text("default_issue");
+                combined = text("default_issue");
             }
             clippedComponent(g, combined, x + 16, metaY, w - 24,
                     entry.quality() != null ? diamondCol : WardrobeChrome.TEXT_SECONDARY);
         }
 
-        // 2) Arched Dressing Mirror Stage Content (3D Player on Brass Pedestal / Title Plaque / 2D Icon)
+        // 2) Arched Dressing Mirror Stage Content (3D Player on Brass Pedestal / 2D Icon)
         if (model3d()) {
             final int previewTop = sTop + 2, previewBottom = sBot - 2;
             previewSession.render(minecraft.player, type() + "/" + entry.id(), () ->
@@ -969,20 +926,6 @@ public final class SkinWardrobeScreen extends Screen {
             if (!dragging && sBot - sTop >= 68) {
                 clippedText(g, text("drag_hint"), sLeft + 6, sBot - 11, sWidth - 12, 0x969C8D71);
             }
-        } else if (titles()) {
-            int stageH = sBot - sTop;
-            int iconSize = Math.max(16, Math.min(28, stageH / 3));
-            int iconCy = sTop + Math.max(14, stageH / 3);
-            g.enableScissor(sLeft + 2, sTop + 2, sLeft + sWidth - 2, sBot - 2);
-            try {
-                drawIcon(g, entry, sLeft + sWidth / 2, iconCy, iconSize);
-            } finally {
-                g.disableScissor();
-            }
-            String playerName = minecraft != null && minecraft.player != null
-                    ? minecraft.player.getGameProfile().getName() : "Player";
-            WardrobeChrome.drawTitleStagePlaque(g, font, sLeft, sTop, sWidth, sBot,
-                    entry.name(), "default".equals(entry.id()), playerName);
         } else {
             int size = Math.max(16, Math.min(sWidth - 28, sBot - sTop - 10));
             g.enableScissor(sLeft + 2, sTop + 2, sLeft + sWidth - 2, sBot - 2);
@@ -1094,11 +1037,9 @@ public final class SkinWardrobeScreen extends Screen {
             if (entry.quality() != null) {
                 tooltip = tooltip.copy().append("\n").append(SkinQualityStyle.label(entry.quality()));
             }
-            if (!"title".equals(type())) {
-                Component description = legacySkinDescription(type(), entry.id());
-                if (!description.getString().isEmpty()) {
-                    tooltip = tooltip.copy().append("\n").append(description);
-                }
+            Component description = legacySkinDescription(type(), entry.id());
+            if (!description.getString().isEmpty()) {
+                tooltip = tooltip.copy().append("\n").append(description);
             }
             if (!entry.available()) {
                 tooltip = tooltip.copy().append(text("missing_hint"));

@@ -5,7 +5,6 @@ import com.google.gson.GsonBuilder;
 import com.habitrain.lottery.HabiLotteryMod;
 import com.habitrain.lottery.PlayerStateGate;
 import com.habitrain.lottery.api.player.HabiCardApi;
-import com.habitrain.lottery.api.player.HabiTitleApi;
 import com.habitrain.lottery.api.skin.HabiSkinApi;
 import com.habitrain.lottery.backpack.LocalBackpackStore;
 import com.habitrain.lottery.card.ServerMatchGate;
@@ -21,14 +20,12 @@ import com.habitrain.lottery.storage.PlayerLotteryData;
 import com.habitrain.lottery.storage.PlayerLotteryStore;
 import com.habitrain.lottery.storage.WorldLotteryPaths;
 import com.habitrain.lottery.time.LotteryDayClock;
-import com.habitrain.lottery.title.LocalTitleStore;
 import io.wifi.starrailexpress.progression.ProgressionState.FactionCardType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -42,7 +39,7 @@ import java.util.random.RandomGenerator;
  * <p>A purchase uses a crash-safe two-phase commit: first an unpaid {@link RewardDelivery} intent is
  * armed on disk, then a single atomic {@link PlayerLotteryStore} write deducts green apples, records
  * the limit counter, and authorizes the {@code shop:*} key in {@code paidShopPurchases}. Finally,
- * {@link RewardDelivery} delivers all goods and titles idempotently.</p>
+ * {@link RewardDelivery} delivers all goods idempotently.</p>
  */
 public final class DailyShopService {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
@@ -214,18 +211,13 @@ public final class DailyShopService {
         }
 
         List<MailReward> goods = new ArrayList<>();
-        List<String> titles = new ArrayList<>();
         for (DailyRewardEntry reward : item.rewards) {
             if (reward == null) return "broken";
-            if (DailyRewardEntry.TITLE.equals(reward.kind)) {
-                if (reward.id == null || reward.id.isBlank()) return "broken";
-                titles.add(reward.id);
-                continue;
-            }
             MailReward converted = purchaseReward(online, item.id, reward, day, ThreadLocalRandom.current());
             if (converted == null) return "broken";
             goods.add(converted);
         }
+        if (goods.isEmpty()) return "broken";
 
         boolean hasCards = hasCardRewards(goods);
         boolean activeMatch = online != null
@@ -233,14 +225,6 @@ public final class DailyShopService {
                 : ServerMatchGate.hasActiveMatch((ServerPlayer) null);
         if (hasCards && activeMatch) {
             return "in_match";
-        }
-
-        if (!titles.isEmpty()) {
-            LocalTitleStore titleStore = LocalTitleStore.get();
-            titleStore.loadCatalog();
-            if (titleStore.isCatalogCorrupt() || titleStore.loadPlayerDetailed(uuid).corrupt()) {
-                return "unavailable";
-            }
         }
 
         if (hasCards) {
@@ -252,14 +236,8 @@ public final class DailyShopService {
             }
         }
 
-        var ownedBefore = new HashSet<>(HabiTitleApi.owned(uuid));
-        List<String> newlyGrantedTitles = titles.stream()
-                .filter(t -> !ownedBefore.contains(t))
-                .distinct()
-                .toList();
-
         String purchaseKey = "shop:" + UUID.randomUUID();
-        RewardDelivery.Plan plan = new RewardDelivery.Plan(goods, titles, null);
+        RewardDelivery.Plan plan = new RewardDelivery.Plan(goods, null);
         if (!RewardDelivery.armShopPlan(uuid, purchaseKey, plan)) {
             return "failed";
         }
@@ -319,10 +297,6 @@ public final class DailyShopService {
         if (online != null) {
             online.sendSystemMessage(Component.translatable(
                     "message.habitrain_lottery.shop.bought", item.title), true);
-            for (String title : newlyGrantedTitles) {
-                online.sendSystemMessage(Component.translatable(
-                        "message.habitrain_lottery.shop.granted_title", title), true);
-            }
             HabiLotteryMod.LOGGER.info("{} bought shop item {} for {} green apples",
                     online.getGameProfile().getName(), item.id, item.price);
         } else {
@@ -439,7 +413,7 @@ public final class DailyShopService {
     }
 
     /**
-     * True when every unique good (skin, title) of the item is owned already and the item has
+     * True when every unique good (skin) of the item is owned already and the item has
      * nothing else to give — buying it again would only cost apples.
      */
     static boolean alreadyOwned(ServerPlayer player, DailyShopItem item) {
@@ -456,7 +430,6 @@ public final class DailyShopService {
                 case DailyRewardEntry.SKIN -> HabiSkinApi.fromEntry(reward.id)
                         .map(skin -> PlayerLotteryStore.get().isSkinUnlocked(uuid, skin.type(), skin.id()))
                         .orElse(false);
-                case DailyRewardEntry.TITLE -> HabiTitleApi.owned(uuid).contains(reward.id);
                 default -> false;
             };
             if (!owned) return false;

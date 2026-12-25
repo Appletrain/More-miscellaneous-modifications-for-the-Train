@@ -9,7 +9,6 @@ import com.habitrain.lottery.backpack.PlayerCardAdminService;
 import com.habitrain.lottery.storage.PlayerLotteryStore;
 import com.habitrain.lottery.storage.SkinTypeKeys;
 import com.habitrain.lottery.storage.WorldLotteryPaths;
-import com.habitrain.lottery.title.LocalTitleStore;
 import com.habitrain.lottery.warehouse.WarehouseEntry;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -84,8 +83,7 @@ public final class WarehouseNetwork {
         try {
             var data = store.getOrLoad(player.getUUID());
             var cards = PlayerCardAdminService.snapshotOnline(player);
-            var titleLoad = LocalTitleStore.get().loadPlayerDetailed(player.getUUID());
-            if (store.isLoadFailed(player.getUUID()) || cards.status() == CardStoreStatus.CORRUPT || titleLoad.corrupt()) {
+            if (store.isLoadFailed(player.getUUID()) || cards.status() == CardStoreStatus.CORRUPT) {
                 fail(player, request, "storage_error"); return;
             }
             List<WarehouseEntry> rows = new ArrayList<>();
@@ -114,19 +112,6 @@ public final class WarehouseNetwork {
                             HabiSkinApi.quality(type, skin).orElse(SkinQuality.WHITE)));
                 });
             });
-            var titles = titleLoad.data();
-            if (titles != null) {
-                var catalog = LocalTitleStore.get().loadCatalog();
-                java.util.Map<String, String> displayById = new java.util.HashMap<>(catalog.titles.size());
-                for (var entry : catalog.titles) {
-                    if (entry != null && entry.id != null) {
-                        displayById.putIfAbsent(entry.id, entry.display == null ? entry.id : entry.display);
-                    }
-                }
-                titles.owned.stream().distinct().sorted().forEach(id -> rows.add(new WarehouseEntry("title", id,
-                        displayById.getOrDefault(id, id),
-                        key("title_hint"), "minecraft:name_tag", 1, 0xFFC9B784, id.equals(titles.current))));
-            }
             if (rows.size() > MAX_ENTRIES) { fail(player, request, "too_many"); return; }
             if (rows.isEmpty()) {
                 LotteryNetwork.sendIfSupported(player, new Snapshot(request, 0, 0, "", List.of(), data.inventoryRevision));

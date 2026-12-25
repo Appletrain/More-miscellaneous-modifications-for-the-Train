@@ -6,9 +6,6 @@ import com.habitrain.lottery.api.player.*;
 import com.habitrain.lottery.api.skin.*;
 import com.habitrain.lottery.storage.PlayerLotteryStore;
 import com.habitrain.lottery.storage.WorldLotteryPaths;
-import com.habitrain.lottery.title.LocalTitleStore;
-import com.habitrain.lottery.title.TitleCatalog;
-import com.habitrain.lottery.title.TitlePaths;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
@@ -18,7 +15,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -99,57 +95,21 @@ class ExternalApiLifecycleTest {
         assertEquals(4, stored.getAsJsonObject("dailyTaskProgress").get("audit:old_task").getAsInt());
     }
 
-    @Test void earlyTitleReadsPreserveOwnershipCurrentAndReceiptsAfterGrant() throws Exception {
-        assertTrue(HabiTitleApi.grant(player, "old-title").ok());
-        assertTrue(HabiTitleApi.setCurrent(player, "old-title").ok());
-        assertTrue(LocalTitleStore.get().grantOnce(player, "old-title-reward", List.of("old-title")));
-        WorldLotteryPaths.clear();
-        assertTrue(HabiTitleApi.owned(player).isEmpty());
-        assertEquals("", HabiTitleApi.current(player));
-        var temporary = LocalTitleStore.get().loadPlayer(player);
-        temporary.owned.add("temporary");
-        assertTrue(LocalTitleStore.get().loadPlayer(player).owned.isEmpty());
-        assertEquals(HabiFailure.NOT_READY, HabiTitleApi.grant(player, "new-title").failure());
-        start(root);
-        assertEquals(List.of("old-title"), HabiTitleApi.owned(player));
-        assertEquals("old-title", HabiTitleApi.current(player));
-        assertTrue(HabiTitleApi.grant(player, "new-title").ok());
-        LocalTitleStore.get().reset();
-        assertEquals(List.of("old-title", "new-title"), HabiTitleApi.owned(player));
-        assertEquals("old-title", HabiTitleApi.current(player));
-        assertTrue(Files.readString(TitlePaths.playerFile(player)).contains("old-title-reward"));
-    }
-
-    @Test void preWorldCatalogReadDoesNotHideSavedDefinitions() {
-        var catalog = new TitleCatalog();
-        catalog.titles.add(new TitleCatalog.TitleEntry("old", "Old", true));
-        assertTrue(LocalTitleStore.get().saveCatalogChecked(catalog));
-        WorldLotteryPaths.clear();
-        assertTrue(LocalTitleStore.get().loadCatalog().titles.isEmpty());
-        start(root);
-        assertEquals("old", LocalTitleStore.get().loadCatalog().titles.getFirst().id);
-    }
-
-    @Test void rebindingWorldDropsAssetsDirtyFlagsAndTitleCatalog() {
+    @Test void rebindingWorldDropsAssetsAndDirtyFlags() {
         assertTrue(HabiLotteryApi.setGreenApples(player, 100).ok());
-        assertTrue(HabiTitleApi.grant(player, "world-a").ok());
-        var catalog = new TitleCatalog();
-        catalog.titles.add(new TitleCatalog.TitleEntry("a", "A", true));
-        assertTrue(LocalTitleStore.get().saveCatalogChecked(catalog));
+        assertEquals(HabiFailure.INVALID_OPERATION, HabiTitleApi.grant(player, "world-a").failure());
         PlayerLotteryStore.get().setGreenApples(player, 999); // old-world unflushed cache
 
         start(root.resolve("second-world"));
         assertFalse(PlayerLotteryStore.get().isDirty(player));
         assertEquals(0, HabiLotteryApi.getGreenApples(player));
         assertTrue(HabiTitleApi.owned(player).isEmpty());
-        assertTrue(LocalTitleStore.get().loadCatalog().titles.isEmpty());
+        assertEquals("", HabiTitleApi.current(player));
         assertTrue(HabiLotteryApi.setGreenApples(player, 7).ok());
-        assertTrue(HabiTitleApi.grant(player, "world-b").ok());
 
         start(root);
         assertEquals(100, HabiLotteryApi.getGreenApples(player));
-        assertEquals(List.of("world-a"), HabiTitleApi.owned(player));
-        assertEquals("a", LocalTitleStore.get().loadCatalog().titles.getFirst().id);
+        assertTrue(HabiTitleApi.owned(player).isEmpty());
     }
 
     @Test void unregisteredSystemItemsCanBeGrantedReloadedAndConsumed() {

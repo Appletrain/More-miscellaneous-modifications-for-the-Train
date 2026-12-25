@@ -50,6 +50,30 @@ class SelfSelectRoleConfigServiceTest {
         assertFalse(SelfSelectRoleConfigService.isAllowed(EXTERNAL));
     }
 
+    @Test void cardUseDefaultsOnForLegacyWorldAndSurvivesReloadAndOlderEditors() throws Exception {
+        Files.writeString(WorldLotteryPaths.configFile(SelfSelectRoleConfigService.FILE),
+                "{\"revision\":3,\"restrictionsEnabled\":false,\"disabledRoles\":[]}");
+        assertTrue(SelfSelectRoleConfigService.cardUseEnabled());
+        var policy = blocked();
+        policy.revision = 3;
+        policy.cardUseEnabled = false;
+        assertEquals("", SelfSelectRoleConfigService.apply(GSON.toJson(policy.copy())));
+        assertFalse(SelfSelectRoleConfigService.cardUseEnabled());
+        WorldLotteryPaths.initForTests(temp.resolve("second"));
+        assertTrue(SelfSelectRoleConfigService.cardUseEnabled());
+        WorldLotteryPaths.initForTests(temp.resolve("first"));
+        assertFalse(SelfSelectRoleConfigService.cardUseEnabled());
+        assertEquals("", SelfSelectRoleConfigService.apply("{\"revision\":4,\"restrictionsEnabled\":false}"));
+        assertFalse(SelfSelectRoleConfigService.cardUseEnabled());
+        assertEquals("malformed", SelfSelectRoleConfigService.apply("{\"revision\":5,\"cardUseEnabled\":null}"));
+        assertFalse(SelfSelectRoleConfigService.cardUseEnabled());
+        policy.revision = 5;
+        policy.cardUseEnabled = true;
+        assertEquals("", SelfSelectRoleConfigService.apply(GSON.toJson(policy)));
+        assertTrue(SelfSelectRoleConfigService.cardUseEnabled());
+        assertFalse(SelfSelectRoleConfigService.isAllowed(EXTERNAL));
+    }
+
     @Test void staleAdministratorCannotOverwriteANewerSave() {
         assertEquals("", SelfSelectRoleConfigService.apply(GSON.toJson(blocked())));
         assertEquals("conflict", SelfSelectRoleConfigService.apply(GSON.toJson(new SelfSelectRoleConfig())));
@@ -71,6 +95,7 @@ class SelfSelectRoleConfigServiceTest {
     @Test void corruptConfigurationBlocksSelectionAndIsNotSilentlyOverwritten() throws Exception {
         Path file = WorldLotteryPaths.configFile(SelfSelectRoleConfigService.FILE);
         Files.writeString(file, "{invalid");
+        assertFalse(SelfSelectRoleConfigService.cardUseEnabled());
         assertFalse(SelfSelectRoleConfigService.isAllowed(EXTERNAL));
         assertEquals("corrupt", SelfSelectRoleConfigService.apply(GSON.toJson(new SelfSelectRoleConfig())));
         assertFalse(Files.exists(file));

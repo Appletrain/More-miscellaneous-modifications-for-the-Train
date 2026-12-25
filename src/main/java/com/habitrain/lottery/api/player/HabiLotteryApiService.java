@@ -130,7 +130,7 @@ public final class HabiLotteryApiService implements HabiLotteryApi.Backend {
                 cards.getOrDefault(HabiCardKind.SELF_SELECT.id(), 0),
                 cards.getOrDefault(HabiCardKind.LIMIT_BREAK.id(), 0),
                 HabiSkinPlayerApi.unlockedAll(uuid), HabiSkinPlayerApi.equippedAll(uuid),
-                HabiTitleApi.owned(uuid), HabiTitleApi.current(uuid),
+                java.util.List.of(), "",
                 Math.max(0, data.consecutiveLoginDays), data.lastLoginEpochDay);
     }
 

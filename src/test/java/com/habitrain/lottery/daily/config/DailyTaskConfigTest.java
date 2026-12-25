@@ -259,4 +259,28 @@ class DailyTaskConfigTest {
             com.habitrain.lottery.storage.WorldLotteryPaths.clear();
         }
     }
+
+    @Test
+    void lenientLoadStripsLegacyTitleRewardsAndStrictSaveRejectsThem() {
+        DailyTaskDefinition mixed = task("mixed", DailyTaskType.LOGIN, 1);
+        mixed.rewards.add(new DailyRewardEntry(DailyRewardEntry.TITLE, "[Legacy]", 1));
+        DailyTaskDefinition titleOnly = task("title_only", DailyTaskType.LOGIN, 1);
+        titleOnly.rewards.clear();
+        titleOnly.rewards.add(new DailyRewardEntry(DailyRewardEntry.TITLE, "[Only]", 1));
+
+        DailyTaskConfig loaded = config(mixed, titleOnly);
+        assertDoesNotThrow(() -> loaded.normalize(DailyTaskConfig.Checks.LENIENT));
+        assertEquals(1, loaded.tasks.size(), "title-only legacy task must be skipped on lenient load");
+        assertEquals("mixed", loaded.tasks.getFirst().id);
+        assertEquals(1, loaded.tasks.getFirst().rewards.size());
+        assertEquals(DailyRewardEntry.GREEN_APPLES, loaded.tasks.getFirst().rewards.getFirst().kind);
+
+        DailyTaskDefinition strictTitle = task("strict_t", DailyTaskType.LOGIN, 1);
+        strictTitle.rewards.add(new DailyRewardEntry(DailyRewardEntry.TITLE, "[Reject]", 1));
+        DailyTaskConfig.Checks strict = new DailyTaskConfig.Checks() {
+            public boolean skinExists(String entry) { return true; }
+            public boolean crateExists(String crateId) { return true; }
+        };
+        assertEquals("bad_reward:strict_t", code(() -> config(strictTitle).normalize(strict)));
+    }
 }

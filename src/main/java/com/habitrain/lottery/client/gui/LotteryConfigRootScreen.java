@@ -10,7 +10,6 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -21,34 +20,30 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * OP-gated operations console shell for player assets, titles, skins, crates, mail, daily tasks,
+ * OP-gated operations console shell for player assets, skins, crates, mail, daily tasks,
  * and self-select card configuration ({@code N-01}, {@code B-22}, {@code I-24.1}, {@code N-02}).
  */
 public class LotteryConfigRootScreen extends Screen {
     private static final int ROW_H = 22;
     static final int TAB_PLAYERS = 0;
-    static final int TAB_TITLES = 1;
-    static final int TAB_SKINS = 2;
-    static final int TAB_CRATES = 3;
-    static final int TAB_MAIL = 4;
-    static final int TAB_DAILY = 5;
-    static final int TAB_SELF_SELECT = 6;
+    static final int TAB_SKINS = 1;
+    static final int TAB_CRATES = 2;
+    static final int TAB_MAIL = 3;
+    static final int TAB_DAILY = 4;
+    static final int TAB_SELF_SELECT = 5;
 
     private final Screen parent;
     private final ConfigConsoleNavBar navBar = new ConfigConsoleNavBar();
     private final PlayerAssetsAdminTab playerAssetsTab = new PlayerAssetsAdminTab(this);
-    private final TitleAdminTab titleAdminTab = new TitleAdminTab(this);
 
     private int selectedTab;
     private String status = "";
     private Button refreshButton;
-    private Button saveButton;
     private Button backButton;
     private boolean renderedLocked;
     private boolean wasOp;
 
     private int lastSeenPlayerListVersion = -1;
-    private int lastSeenTitleVersion = -1;
     private int lastSeenCrateConfigVersion = -1;
     private int lastSeenCrateCatalogVersion = -1;
 
@@ -79,9 +74,7 @@ public class LotteryConfigRootScreen extends Screen {
         tabWidgets.clear();
         navigationTabWidgets.clear();
         playerAssetsTab.detach();
-        titleAdminTab.detach();
         refreshButton = null;
-        saveButton = null;
         backButton = null;
 
         renderedLocked = MenuAccessBridge.isLocked();
@@ -103,7 +96,6 @@ public class LotteryConfigRootScreen extends Screen {
             if (wasOp) {
                 status = tr("status.connected_op").getString();
                 playerAssetsTab.requestCurrentPage();
-                LotteryClientNetwork.clientRequestTitleSnapshot();
             } else {
                 status = tr("status.connected_readonly").getString();
             }
@@ -130,7 +122,6 @@ public class LotteryConfigRootScreen extends Screen {
             if (currentOp) {
                 status = tr("status.connected_op").getString();
                 playerAssetsTab.requestCurrentPage();
-                LotteryClientNetwork.clientRequestTitleSnapshot();
             } else if (LotteryClientNetwork.canSendPlay()) {
                 status = tr("status.connected_readonly").getString();
             }
@@ -138,19 +129,12 @@ public class LotteryConfigRootScreen extends Screen {
         }
 
         playerAssetsTab.tick();
-        titleAdminTab.tick();
 
         if (ClientLotteryState.playerListVersion != lastSeenPlayerListVersion) {
             lastSeenPlayerListVersion = ClientLotteryState.playerListVersion;
             if (selectedTab == TAB_PLAYERS) {
                 playerAssetsTab.onPlayerListUpdated();
-            } else if (selectedTab == TAB_TITLES) {
-                titleAdminTab.onPlayerListUpdated(true);
             }
-        }
-        if (ClientLotteryState.titleVersion != lastSeenTitleVersion) {
-            lastSeenTitleVersion = ClientLotteryState.titleVersion;
-            titleAdminTab.onTitleStateUpdated(selectedTab == TAB_TITLES);
         }
         if (selectedTab == TAB_CRATES && (CrateClientNetwork.STATE.configVersion != lastSeenCrateConfigVersion
                 || CrateClientNetwork.STATE.catalogVersion != lastSeenCrateCatalogVersion)) {
@@ -196,9 +180,6 @@ public class LotteryConfigRootScreen extends Screen {
 
     int pageTop() {
         ConfigConsoleLayout.Rect content = consoleLayout().content();
-        if (selectedTab == TAB_TITLES && consoleLayout().mode() == ConfigConsoleLayout.Mode.NARROW) {
-            return Math.min(content.bottom(), content.y() + 4);
-        }
         return Math.min(content.bottom(), content.y() + 30);
     }
 
@@ -210,30 +191,8 @@ public class LotteryConfigRootScreen extends Screen {
         this.status = message == null ? "" : message;
     }
 
-    void confirmDiscardDirtyTitles(Runnable onConfirmDiscard) {
-        if (minecraft == null) {
-            return;
-        }
-        minecraft.setScreen(new ConfirmScreen(yes -> {
-            if (!yes) {
-                minecraft.setScreen(this);
-                status = tr("titles.status.dirty_keep").getString();
-                return;
-            }
-            onConfirmDiscard.run();
-        }, DailyTaskUiText.tr("discard_title"), DailyTaskUiText.tr("discard_body")));
-    }
-
-    void returnFromModalAndRefreshStatus(String nextStatus) {
-        if (minecraft != null) {
-            minecraft.setScreen(this);
-        }
-        this.status = nextStatus == null ? "" : nextStatus;
-    }
-
     private boolean hideSectionHeader(ConfigConsoleLayout layout) {
-        return (selectedTab == TAB_PLAYERS && playerAssetsTab.isNarrowDetail())
-                || (selectedTab == TAB_TITLES && layout.mode() == ConfigConsoleLayout.Mode.NARROW);
+        return selectedTab == TAB_PLAYERS && playerAssetsTab.isNarrowDetail();
     }
 
     private void buildFooter() {
@@ -264,30 +223,10 @@ public class LotteryConfigRootScreen extends Screen {
                 return;
             }
             boolean players = playerAssetsTab.requestCurrentPage();
-            if (titleAdminTab.isCatalogDirty()) {
-                if (selectedTab == TAB_TITLES) {
-                    titleAdminTab.refreshTitlesInteractive();
-                } else {
-                    status = players
-                            ? tr("footer.requested_players_dirty_titles").getString()
-                            : tr("players.status.request_failed").getString();
-                }
-            } else {
-                boolean titles = LotteryClientNetwork.clientRequestTitleSnapshot();
-                status = players && titles
-                        ? tr("footer.requested_players_and_titles").getString()
-                        : tr("footer.refresh_failed").getString();
-            }
+            status = players
+                    ? tr("players.status.requested_list").getString()
+                    : tr("players.status.request_failed").getString();
         }).bounds(x, by, 42, 20).build());
-
-        saveButton = addRenderableWidget(Button.builder(tr("action.save"), b -> {
-            if (MenuAccessBridge.isLocked()) {
-                return;
-            }
-            titleAdminTab.saveCatalogToServer();
-        }).bounds(x + 45, by, 90, 20)
-                .tooltip(Tooltip.create(tr("footer.save_titles_hint")))
-                .build());
 
         backButton = addRenderableWidget(Button.builder(tr("action.back"), b -> onClose())
                 .bounds(pageRight() - 48, by, 48, 20).build());
@@ -295,19 +234,13 @@ public class LotteryConfigRootScreen extends Screen {
     }
 
     private void updateFooterState() {
-        boolean visible = selectedTab == TAB_TITLES;
         if (refreshButton != null) {
             refreshButton.visible = selectedTab == TAB_PLAYERS
-                    || selectedTab == TAB_TITLES
                     || selectedTab == TAB_CRATES;
             refreshButton.active = editable()
                     && (selectedTab != TAB_CRATES || CrateClientNetwork.connected());
             refreshButton.setTooltip(Tooltip.create(tr(selectedTab == TAB_CRATES
                     ? "footer.refresh_crates_hint" : "footer.refresh_admin_hint")));
-        }
-        if (saveButton != null) {
-            saveButton.visible = visible;
-            saveButton.active = visible && editable();
         }
     }
 
@@ -318,7 +251,6 @@ public class LotteryConfigRootScreen extends Screen {
         tabWidgets.clear();
         navigationTabWidgets.clear();
         playerAssetsTab.detach();
-        titleAdminTab.detach();
     }
 
     <T extends AbstractWidget> T addTabWidget(T w) {
@@ -352,10 +284,8 @@ public class LotteryConfigRootScreen extends Screen {
     private void rebuildTabContent() {
         clearTabWidgets();
         int contentY = pageTop();
-        int contentH = Math.max(ROW_H, pageBottom() - contentY);
         switch (selectedTab) {
             case TAB_PLAYERS -> playerAssetsTab.build(contentY);
-            case TAB_TITLES -> titleAdminTab.build(contentY, contentH);
             case TAB_SKINS -> ConfigOverviewTabs.buildSkinsTab(this, minecraft, contentY);
             case TAB_CRATES -> ConfigOverviewTabs.buildCratesTab(this, minecraft, contentY);
             case TAB_MAIL -> ConfigOverviewTabs.buildMailTab(this, minecraft, contentY);
@@ -406,8 +336,6 @@ public class LotteryConfigRootScreen extends Screen {
         int contentY = pageTop();
         if (selectedTab == TAB_PLAYERS) {
             playerAssetsTab.renderBeforeWidgets(g, layout, contentY);
-        } else if (selectedTab == TAB_TITLES) {
-            titleAdminTab.renderBeforeWidgets(g, layout, contentY, height);
         } else {
             ConfigOverviewTabs.renderOverview(g, font, this, layout, selectedTab, contentY);
         }
@@ -422,15 +350,11 @@ public class LotteryConfigRootScreen extends Screen {
 
         if (selectedTab == TAB_PLAYERS) {
             playerAssetsTab.renderAfterWidgets(g);
-        } else if (selectedTab == TAB_TITLES) {
-            titleAdminTab.renderAfterWidgets(g, layout, contentY);
         }
 
-        boolean compactTitles = selectedTab == TAB_TITLES && layout.mode() == ConfigConsoleLayout.Mode.NARROW;
-        int statusX = compactTitles ? pageLeft() + 140 : pageLeft();
-        int statusY = compactTitles ? layout.footer().y() + 12
-                : Math.max(layout.header().bottom(), layout.footer().y() - 11);
-        int statusWidth = compactTitles ? Math.max(0, pageRight() - statusX - 52) : pageWidth();
+        int statusX = pageLeft();
+        int statusY = Math.max(layout.header().bottom(), layout.footer().y() - 11);
+        int statusWidth = pageWidth();
         g.drawString(font, font.plainSubstrByWidth(status == null ? "" : status, statusWidth),
                 statusX, statusY, 0xFFD4A55A, false);
     }
@@ -452,9 +376,6 @@ public class LotteryConfigRootScreen extends Screen {
         if (tab < 0 || tab >= ConfigConsoleNavBar.SECTION_IDS.length || selectedTab == tab) {
             return;
         }
-        if (selectedTab == TAB_TITLES) {
-            titleAdminTab.flushFieldsToModel();
-        }
         selectedTab = tab;
         navBar.layout(consoleLayout(), selectedTab);
         rebuildTabContent();
@@ -464,8 +385,6 @@ public class LotteryConfigRootScreen extends Screen {
         }
         if (tab == TAB_PLAYERS) {
             playerAssetsTab.requestCurrentPage();
-        } else if (tab == TAB_TITLES) {
-            LotteryClientNetwork.clientRequestTitleSnapshot();
         } else if (tab == TAB_CRATES && CrateClientNetwork.connected()) {
             CrateClientNetwork.requestConfig();
         }
@@ -479,9 +398,6 @@ public class LotteryConfigRootScreen extends Screen {
         if (selectedTab == TAB_PLAYERS && playerAssetsTab.mouseScrolled(mouseX, mouseY, verticalAmount)) {
             return true;
         }
-        if (selectedTab == TAB_TITLES && titleAdminTab.mouseScrolled(mouseX, mouseY, verticalAmount)) {
-            return true;
-        }
         return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
     }
 
@@ -491,9 +407,6 @@ public class LotteryConfigRootScreen extends Screen {
             return AdminLockGuard.handleLockedKeyPressed(this, backButton, keyCode);
         }
         if (selectedTab == TAB_PLAYERS && playerAssetsTab.keyPressed(keyCode)) {
-            return true;
-        }
-        if (selectedTab == TAB_TITLES && titleAdminTab.keyPressed(keyCode)) {
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);

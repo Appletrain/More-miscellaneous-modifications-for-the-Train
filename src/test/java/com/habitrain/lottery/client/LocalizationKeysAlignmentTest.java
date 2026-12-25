@@ -109,7 +109,6 @@ class LocalizationKeysAlignmentTest {
                 "screen.habitrain_lottery.config.locked.subtitle",
                 "screen.habitrain_lottery.config.locked.hint",
                 "screen.habitrain_lottery.config.players.page_info",
-                "screen.habitrain_lottery.config.titles.header_catalog",
                 "screen.habitrain_lottery.mail_compose.title",
                 "screen.habitrain_lottery.mail_compose.confirm_all.title",
                 "screen.habitrain_lottery.mail_compose.confirm_all.body",

@@ -80,7 +80,6 @@ class AdminActionResultLocalizationTest {
                 ServerMatchGate.MATCH_ACTIVE_BLOCKED_KEY,
                 CardUseGates.REJECT_KEY,
                 CrateNetwork.RATE_LIMITED_KEY,
-                "screen.habitrain_lottery.config.titles.status.sync_required",
                 "screen.habitrain_lottery.config.players.backup_hint",
                 "message.habitrain_lottery.admin.backup.started",
                 "message.habitrain_lottery.admin.backup.in_progress",

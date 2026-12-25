@@ -291,6 +291,10 @@ public final class DisguiseIdentityBridge {
                 if (io.wifi.starrailexpress.api.role.RoleClient.getLooseEndPenalty()) {
                     return true;
                 }
+                if (io.wifi.starrailexpress.api.role.RoleClient.hasPublicFixedSkin(player.getUUID())
+                        || io.wifi.starrailexpress.api.role.RoleClient.isPublicLooseEndVisual(player.getUUID())) {
+                    return true;
+                }
                 if (player.level() != null
                         && (RoleUtils.isPlayerTheJob(player, TMMRoles.LOOSE_END)
                         || RoleUtils.isPlayerTheJob(player, SpecialGameModeRoles.SUPER_LOOSE_END))) {

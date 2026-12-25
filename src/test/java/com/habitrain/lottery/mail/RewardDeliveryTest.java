@@ -5,8 +5,6 @@ import com.habitrain.lottery.storage.AtomicJsonFiles;
 import com.habitrain.lottery.storage.MetaFeaturePaths;
 import com.habitrain.lottery.storage.PlayerLotteryStore;
 import com.habitrain.lottery.storage.WorldLotteryPaths;
-import com.habitrain.lottery.title.LocalTitleStore;
-import com.habitrain.lottery.title.TitlePaths;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,11 +25,9 @@ class RewardDeliveryTest {
     @BeforeEach void setup() {
         PlayerLotteryStore.get().reset();
         WorldLotteryPaths.initForTests(root);
-        LocalTitleStore.get().reset();
     }
 
     @AfterEach void cleanup() {
-        LocalTitleStore.get().reset();
         PlayerLotteryStore.get().reset();
         WorldLotteryPaths.clear();
     }
@@ -50,40 +46,31 @@ class RewardDeliveryTest {
         assertEquals(2, LocalBackpackStore.selfSelectCards(player));
     }
 
-    @Test void finalIntentFailureDoesNotRegrantSpentAssetsOrRevokedTitle() throws Exception {
+    @Test void finalIntentFailureDoesNotRegrantSpentAssets() throws Exception {
         var rewards = List.of(MailReward.greenApples(160), MailReward.selfSelectCard(2), MailReward.limitBreakCard(3));
-        saveIntent(new RewardDelivery.Plan(rewards, List.of("reward-title"), null));
+        saveIntent(new RewardDelivery.Plan(rewards, List.of(), null));
         Path blocker = blockBackup(RewardDelivery.path(player, key));
         assertFalse(RewardDelivery.deliver(player, key, () -> null));
         assertEquals(160, PlayerLotteryStore.get().getGreenApples(player));
         assertTrue(PlayerLotteryStore.get().applyToPlayerWithRollback(player, data -> data.greenApples -= 100));
         assertTrue(LocalBackpackStore.addSelfSelectCards(player, -1));
-        assertTrue(LocalTitleStore.get().revoke(player, "reward-title"));
         PlayerLotteryStore.get().reset();
-        LocalTitleStore.get().reset();
         unblock(blocker);
         assertTrue(RewardDelivery.deliver(player, key, () -> null));
         assertTrue(RewardDelivery.deliver(player, key, () -> null));
         assertEquals(60, PlayerLotteryStore.get().getGreenApples(player));
         assertEquals(1, LocalBackpackStore.selfSelectCards(player));
         assertEquals(3, LocalBackpackStore.limitBreakCards(player));
-        assertFalse(LocalTitleStore.get().loadPlayer(player).owned.contains("reward-title"));
     }
 
-    @Test void titleFailureRetainsIntentAndLoginRecoveryDoesNotNeedOldDailyConfig() throws Exception {
-        assertTrue(LocalTitleStore.get().grant(player, "existing"));
-        Path blocker = blockBackup(TitlePaths.playerFile(player));
-        assertFalse(RewardDelivery.deliver(player, key,
-                () -> new RewardDelivery.Plan(List.of(MailReward.greenApples(10)), List.of("new"), null)));
-        assertEquals(List.of("existing"), LocalTitleStore.get().loadPlayer(player).owned);
-        assertFalse(RewardDelivery.deliver(player, key, () -> null));
-        PlayerLotteryStore.get().reset();
-        LocalTitleStore.get().reset();
-        unblock(blocker);
+    @Test void legacyIntentWithRetiredTitlesDeliversRemainingRewardsAndCompletes() {
+        saveIntent(new RewardDelivery.Plan(List.of(MailReward.greenApples(10)), List.of("legacy-title"), null));
         RewardDelivery.recoverPending(player);
         assertEquals(10, PlayerLotteryStore.get().getGreenApples(player));
-        assertEquals(List.of("existing", "new"), LocalTitleStore.get().loadPlayer(player).owned);
+        assertFalse(Files.exists(RewardDelivery.path(player, key)),
+                "Completed legacy intent with retired titles must be cleaned up");
         assertTrue(RewardDelivery.deliver(player, key, () -> null));
+        assertEquals(10, PlayerLotteryStore.get().getGreenApples(player));
     }
 
     @Test void stableMailIdDeduplicatesAfterClaimAndFinalIntentFailure() throws Exception {

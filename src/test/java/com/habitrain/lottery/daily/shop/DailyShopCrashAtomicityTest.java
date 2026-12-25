@@ -1,7 +1,6 @@
 package com.habitrain.lottery.daily.shop;
 
 import com.habitrain.lottery.PlayerStateGate;
-import com.habitrain.lottery.api.player.HabiTitleApi;
 import com.habitrain.lottery.api.skin.HabiSkinApi;
 import com.habitrain.lottery.api.skin.SkinDefinition;
 import com.habitrain.lottery.api.skin.SkinQuality;
@@ -11,11 +10,10 @@ import com.habitrain.lottery.daily.config.DailyRewardEntry;
 import com.habitrain.lottery.mail.MailReward;
 import com.habitrain.lottery.mail.RewardDelivery;
 import com.habitrain.lottery.storage.AtomicJsonFiles;
+import com.habitrain.lottery.storage.MetaFeaturePaths;
 import com.habitrain.lottery.storage.PlayerLotteryStore;
 import com.habitrain.lottery.storage.WorldLotteryPaths;
 import com.habitrain.lottery.time.LotteryDayClock;
-import com.habitrain.lottery.title.LocalTitleStore;
-import com.habitrain.lottery.title.TitlePaths;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,7 +41,6 @@ class DailyShopCrashAtomicityTest {
         PlayerStateGate.clearTestOverride();
         PlayerLotteryStore.get().reset();
         WorldLotteryPaths.initForTests(temp);
-        LocalTitleStore.get().reset();
 
         String prev = HabiSkinApi.beginProvider(TEST_PROVIDER);
         try {
@@ -60,7 +57,6 @@ class DailyShopCrashAtomicityTest {
         LotteryDayClock.resetAll();
         ServerMatchGate.clearTestOverride();
         PlayerStateGate.clearTestOverride();
-        LocalTitleStore.get().reset();
         PlayerLotteryStore.get().reset();
         WorldLotteryPaths.clear();
     }
@@ -69,8 +65,8 @@ class DailyShopCrashAtomicityTest {
     void unpaidArmedShopPlanGrantsNothingAndIsCleanedUpOnRecovery() {
         String unpaidKey = "shop:" + UUID.randomUUID();
         RewardDelivery.Plan plan = new RewardDelivery.Plan(
-                List.of(MailReward.skinEntry("knife/shop_blade")),
-                List.of("§6[白嫖检测]"),
+                List.of(MailReward.skinEntry("knife/shop_blade"), MailReward.selfSelectCard(1)),
+                List.of(),
                 null);
         assertTrue(RewardDelivery.armShopPlan(player, unpaidKey, plan));
 
@@ -79,7 +75,7 @@ class DailyShopCrashAtomicityTest {
         RewardDelivery.recoverPending(player);
 
         assertFalse(PlayerLotteryStore.get().isSkinUnlocked(player, "knife", "shop_blade"));
-        assertFalse(HabiTitleApi.owned(player).contains("§6[白嫖检测]"));
+        assertEquals(0, LocalBackpackStore.selfSelectCards(player));
 
         Path deliveryDir = temp.resolve("reward-deliveries").resolve(player.toString());
         if (Files.isDirectory(deliveryDir)) {
@@ -92,37 +88,37 @@ class DailyShopCrashAtomicityTest {
     }
 
     @Test
-    void postDebitPartialFailureRecoversGoodsAndTitlesWithoutDoubleCharging() throws Exception {
+    void postDebitPartialFailureRecoversMultiStoreBundleWithoutDoubleCharging() throws Exception {
         PlayerLotteryStore store = PlayerLotteryStore.get();
         assertTrue(store.applyToPlayerWithRollback(player, d -> d.greenApples = 500));
 
-        // Seed existing title so title .bak replacement is exercised and can be blocked to simulate mid-delivery crash
-        assertTrue(LocalTitleStore.get().grant(player, "§7[初始称号]"));
-        Path titleBakBlocker = blockBackup(TitlePaths.playerFile(player));
+        // Seed existing backpack file so .bak replacement is exercised and can be blocked to simulate mid-delivery crash
+        assertTrue(LocalBackpackStore.save(player, LocalBackpackStore.defaultCards()));
+        Path backpackBakBlocker = blockBackup(MetaFeaturePaths.backpackPlayer(player));
 
         DailyShopConfig cfg = new DailyShopConfig();
         DailyShopItem bundle = new DailyShopItem();
         bundle.id = "bundle_1";
-        bundle.title = "金刀称号礼包";
+        bundle.title = "金刀自选礼包";
         bundle.price = 300;
         bundle.enabled = true;
         bundle.limitEnabled = true;
         bundle.limitCount = 1;
         bundle.limitDays = 7;
         bundle.rewards.add(new DailyRewardEntry(DailyRewardEntry.SKIN, "knife/shop_blade", 1));
-        bundle.rewards.add(new DailyRewardEntry(DailyRewardEntry.TITLE, "§6[金刀之主]", 1));
+        bundle.rewards.add(new DailyRewardEntry(DailyRewardEntry.SELF_SELECT, "", 1));
         cfg.items.add(bundle);
         DailyShopService.setConfigForTest(cfg);
 
-        // Purchase debits 300 apples + records limit counter + commits skin, while title fails on blocked .bak
+        // Purchase debits 300 apples + records limit counter + commits skin, while backpack step fails on blocked .bak
         assertEquals("ok", DailyShopService.buyForAccount(player, null, "bundle_1", 300));
         assertEquals(200, store.getGreenApples(player));
         assertTrue(store.isSkinUnlocked(player, "knife", "shop_blade"));
-        assertFalse(HabiTitleApi.owned(player).contains("§6[金刀之主]"));
+        assertEquals(0, LocalBackpackStore.selfSelectCards(player));
         assertEquals(1, store.getOrLoad(player).paidShopPurchases.size(),
-                "paidShopPurchases token must stay persisted while downstream title step is incomplete");
+                "paidShopPurchases token must stay persisted while downstream backpack step is incomplete");
 
-        // Even if recovery runs again while title .bak is still blocked, token must NOT be retired prematurely!
+        // Even if recovery runs again while backpack .bak is still blocked, token must NOT be retired prematurely!
         RewardDelivery.recoverPending(player);
         assertEquals(1, store.getOrLoad(player).paidShopPurchases.size(),
                 "paidShopPurchases token must survive failed retry attempts");
@@ -131,16 +127,15 @@ class DailyShopCrashAtomicityTest {
         assertEquals("sold_out", DailyShopService.buyForAccount(player, null, "bundle_1", 300));
         assertEquals(200, store.getGreenApples(player));
 
-        // Simulate server restart & unblock title .bak -> login recovery grants the missing title without charging again
+        // Simulate server restart & unblock backpack .bak -> login recovery grants the missing card without charging again
         store.reset();
-        LocalTitleStore.get().reset();
-        unblock(titleBakBlocker);
+        unblock(backpackBakBlocker);
 
         RewardDelivery.recoverPending(player);
 
         assertEquals(200, store.getGreenApples(player));
         assertTrue(store.isSkinUnlocked(player, "knife", "shop_blade"));
-        assertTrue(HabiTitleApi.owned(player).contains("§6[金刀之主]"));
+        assertEquals(1, LocalBackpackStore.selfSelectCards(player));
         assertTrue(store.getOrLoad(player).paidShopPurchases.isEmpty(),
                 "paidShopPurchases token must be retired after full delivery completion");
     }

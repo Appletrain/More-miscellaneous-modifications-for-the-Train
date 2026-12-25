@@ -2,7 +2,6 @@ package com.habitrain.lottery.storage;
 
 import com.habitrain.lottery.HabiLotteryMod;
 import com.habitrain.lottery.record.LocalMatchRecordStore;
-import com.habitrain.lottery.title.LocalTitleStore;
 import net.minecraft.server.MinecraftServer;
 
 import java.io.BufferedOutputStream;
@@ -114,10 +113,6 @@ public final class LotteryBackupService {
                 BACKUP_RUNNING.set(false);
                 return StartResult.failed("备份失败: 玩家资产写入未完成");
             }
-            if (!LocalTitleStore.get().flushAll()) {
-                BACKUP_RUNNING.set(false);
-                return StartResult.failed("备份失败: 称号数据写入未完成");
-            }
         } catch (Exception e) {
             BACKUP_RUNNING.set(false);
             HabiLotteryMod.LOGGER.error("lottery backup pre-flush failed", e);
@@ -179,9 +174,6 @@ public final class LotteryBackupService {
         try {
             if (!PlayerLotteryStore.get().flushAll()) {
                 return Result.fail("备份失败: 玩家资产写入未完成");
-            }
-            if (!LocalTitleStore.get().flushAll()) {
-                return Result.fail("备份失败: 称号数据写入未完成");
             }
             return createZipArchive(source, backupRoot, displayPrefix, maxRetained);
         } catch (Exception e) {

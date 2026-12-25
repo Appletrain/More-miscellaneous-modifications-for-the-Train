@@ -43,7 +43,7 @@ public final class SelfSelectRoleConfigScreen extends Screen {
     private String query = "";
     private Component status = text("loading");
     private EditBox search;
-    private Button master, allow, deny, save, refresh, cancel, previous, next;
+    private Button cardUse, master, allow, deny, save, refresh, cancel, previous, next;
     private Button backButton;
     private int left, contentWidth, searchY, toolsY, listY, listBottom;
     private boolean suppressBackground;
@@ -86,7 +86,7 @@ public final class SelfSelectRoleConfigScreen extends Screen {
         renderedLocked = MenuAccessBridge.isLocked();
         if (renderedLocked) {
             search = null;
-            master = allow = deny = save = refresh = previous = next = null;
+            cardUse = master = allow = deny = save = refresh = previous = next = null;
             backButton = cancel = addRenderableWidget(
                     AdminLockGuard.createLockedBackButton(width, height, text("cancel"), b -> onClose()));
             return;
@@ -99,7 +99,13 @@ public final class SelfSelectRoleConfigScreen extends Screen {
         toolsY = searchY + 24;
         listY = toolsY + 36;
         listBottom = height - 46;
-        search = addRenderableWidget(new EditBox(font, left, searchY, contentWidth - 56, 20, text("search")));
+        int toggleWidth = Math.min(160, (contentWidth - 60) / 2);
+        cardUse = addRenderableWidget(Button.builder(text("cards_on"), b -> {
+            draft.cardUseEnabled = !draft.cardUseEnabled;
+            refreshLocks();
+        }).bounds(left, searchY, toggleWidth, 20).tooltip(Tooltip.create(text("cards_hint"))).build());
+        search = addRenderableWidget(new EditBox(font, left + toggleWidth + 4, searchY,
+                contentWidth - toggleWidth - 60, 20, text("search")));
         search.setMaxLength(128);
         search.setHint(text("search"));
         search.setValue(query);
@@ -140,7 +146,8 @@ public final class SelfSelectRoleConfigScreen extends Screen {
     }
 
     private boolean dirty() {
-        return draft.restrictionsEnabled != baseline.restrictionsEnabled
+        return draft.cardUseEnabled != baseline.cardUseEnabled
+                || draft.restrictionsEnabled != baseline.restrictionsEnabled
                 || !draft.disabledRoles.equals(baseline.disabledRoles);
     }
 
@@ -150,6 +157,8 @@ public final class SelfSelectRoleConfigScreen extends Screen {
 
     private void refreshLocks() {
         if (master == null) return;
+        cardUse.setMessage(text(draft.cardUseEnabled ? "cards_on" : "cards_off"));
+        cardUse.active = editable();
         master.setMessage(text(draft.restrictionsEnabled ? "master_on" : "master_off"));
         master.active = editable();
         allow.active = deny.active = editable() && !filtered.isEmpty();
@@ -303,6 +312,11 @@ public final class SelfSelectRoleConfigScreen extends Screen {
             minecraft.setScreen(this);
             if (confirmed) action.run();
         }, text("discard_title"), text("discard_hint")));
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
     }
 
     @Override

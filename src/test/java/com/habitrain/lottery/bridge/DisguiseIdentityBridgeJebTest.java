@@ -79,4 +79,35 @@ class DisguiseIdentityBridgeJebTest {
         org.junit.jupiter.api.Assertions.assertTrue(sawJebField[0], "resolveServer must check SEModifiers.JEB_");
         org.junit.jupiter.api.Assertions.assertTrue(sawIsModifier[0], "resolveServer must query WorldModifierComponent#isModifier");
     }
+
+    @Test
+    void clientFixedSkinConcealmentChecksPublicFixedSkinApi() throws java.io.IOException {
+        boolean[] sawHasPublicFixedSkin = {false};
+        boolean[] sawIsPublicLooseEndVisual = {false};
+        try (var in = DisguiseIdentityBridgeJebTest.class.getClassLoader()
+                .getResourceAsStream("com/habitrain/lottery/bridge/DisguiseIdentityBridge$Client.class")) {
+            org.junit.jupiter.api.Assertions.assertNotNull(in);
+            new org.objectweb.asm.ClassReader(in).accept(new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                @Override
+                public org.objectweb.asm.MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] ex) {
+                    if (!"isConcealedByFixedSkin".equals(name)) {
+                        return null;
+                    }
+                    return new org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                        @Override
+                        public void visitMethodInsn(int opcode, String owner, String mName, String mDesc, boolean itf) {
+                            if ("io/wifi/starrailexpress/api/role/RoleClient".equals(owner)) {
+                                if ("hasPublicFixedSkin".equals(mName)) sawHasPublicFixedSkin[0] = true;
+                                if ("isPublicLooseEndVisual".equals(mName)) sawIsPublicLooseEndVisual[0] = true;
+                            }
+                        }
+                    };
+                }
+            }, org.objectweb.asm.ClassReader.SKIP_DEBUG | org.objectweb.asm.ClassReader.SKIP_FRAMES);
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(sawHasPublicFixedSkin[0],
+                "Client#isConcealedByFixedSkin must check RoleClient#hasPublicFixedSkin");
+        org.junit.jupiter.api.Assertions.assertTrue(sawIsPublicLooseEndVisual[0],
+                "Client#isConcealedByFixedSkin must check RoleClient#isPublicLooseEndVisual");
+    }
 }

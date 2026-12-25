@@ -7,15 +7,12 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Public API for one player's owned titles (称号) and the equipped title.
+ * Retired compatibility facade for the removed lottery title system.
  *
- * <p>Titles are stored per player under {@code titles/players/<uuid>.json} and
- * mirrored into SRE's {@code NameTagInventoryComponent}. Online mutations use
- * the component path (which also pushes tab-list and display-name updates);
- * offline mutations write the JSON directly.</p>
- *
- * <p>Server thread only.</p>
+ * <p>Read methods always return empty results and mutation methods always fail with
+ * {@link HabiFailure#INVALID_OPERATION}. Existing world {@code titles/} files are left untouched.</p>
  */
+@Deprecated(forRemoval = true)
 public final class HabiTitleApi {
 
     private HabiTitleApi() {}

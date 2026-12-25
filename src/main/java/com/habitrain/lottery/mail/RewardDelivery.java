@@ -10,8 +10,6 @@ import com.habitrain.lottery.crate.CrateCatalog;
 import com.habitrain.lottery.storage.AtomicJsonFiles;
 import com.habitrain.lottery.storage.PlayerLotteryStore;
 import com.habitrain.lottery.storage.WorldLotteryPaths;
-import com.habitrain.lottery.title.LocalTitleStore;
-import com.habitrain.lottery.title.TitleService;
 import com.habitrain.lottery.warehouse.SystemItemBalances;
 import io.wifi.starrailexpress.progression.ProgressionState.FactionCardType;
 import net.minecraft.server.level.ServerPlayer;
@@ -41,11 +39,16 @@ public final class RewardDelivery {
     public static final class Plan {
         public String key;
         public List<MailReward> rewards = List.of();
+        /** Retained solely for deserializing legacy on-disk intents; ignored during delivery. */
         public List<String> titles = List.of();
         public MailDraft letter;
         public boolean complete;
 
         public Plan() {
+        }
+
+        public Plan(List<MailReward> rewards, MailDraft letter) {
+            this(rewards, List.of(), letter);
         }
 
         public Plan(List<MailReward> rewards, List<String> titles, MailDraft letter) {
@@ -241,7 +244,6 @@ public final class RewardDelivery {
     public static void syncCommitted(ServerPlayer player) {
         if (player == null) return;
         LocalBackpackStore.syncCommitted(player);
-        TitleService.syncCommitted(player);
         com.habitrain.lottery.skin.SkinNetwork.sync(player);
     }
 
@@ -252,7 +254,6 @@ public final class RewardDelivery {
         if (!deferCards && !LocalBackpackStore.prepareOnline(player)) return;
         recoverPending(player.getUUID(), deferCards);
         if (deferCards) {
-            TitleService.syncCommitted(player);
             com.habitrain.lottery.skin.SkinNetwork.sync(player);
         } else {
             syncCommitted(player);
@@ -346,7 +347,7 @@ public final class RewardDelivery {
             } else {
                 plan = loaded.value();
             }
-            if (plan == null || !key.equals(plan.key) || plan.rewards == null || plan.titles == null) return false;
+            if (plan == null || !key.equals(plan.key) || plan.rewards == null) return false;
             if (!isShopPlanAuthorized(uuid, key)) return false;
             if (plan.complete) {
                 if (!key.startsWith("mail:")) {
@@ -362,7 +363,10 @@ public final class RewardDelivery {
                 if (needsPlayerStore(plan) && !applyPlayer(uuid, key, plan.rewards)) return false;
                 if (!applyBackpack(uuid, key, plan.rewards)) return false;
             }
-            if (!plan.titles.isEmpty() && !LocalTitleStore.get().grantOnce(uuid, key, plan.titles)) return false;
+            if (plan.titles != null && !plan.titles.isEmpty()) {
+                HabiLotteryMod.LOGGER.warn("Ignoring retired title reward(s) {} in legacy delivery {} for {}",
+                        plan.titles, key, uuid);
+            }
             plan.complete = true;
             if (!AtomicJsonFiles.writeJson(file, plan, GSON, true, !loaded.usedBackup())) {
                 return false;
@@ -442,12 +446,6 @@ public final class RewardDelivery {
         if (backpack.ok() && backpack.rewardReceipts().contains(key)) {
             return true;
         }
-        var titles = LocalTitleStore.get().loadPlayerDetailed(uuid);
-        if (titles.ok() && titles.data() != null
-                && titles.data().rewardReceipts != null
-                && titles.data().rewardReceipts.contains(key)) {
-            return true;
-        }
         String deliveryMailId = id("delivery:" + key);
         var mailbox = LocalMailboxStore.loadWithStatus(uuid);
         if (mailbox.ok() && mailbox.mails() != null) {
@@ -462,7 +460,7 @@ public final class RewardDelivery {
 
     private static boolean validatePreconditions(UUID uuid, Plan plan, boolean checkCapacity) {
         if (plan == null || plan.key == null || plan.key.isBlank()
-                || plan.rewards == null || plan.titles == null) {
+                || plan.rewards == null) {
             return false;
         }
         try {
@@ -568,18 +566,6 @@ public final class RewardDelivery {
                                 }
                             }
                         }
-                    }
-                }
-            }
-            if (!plan.titles.isEmpty()) {
-                var titleLoad = LocalTitleStore.get().loadPlayerDetailed(uuid);
-                if (titleLoad.corrupt() || titleLoad.data() == null) {
-                    return false;
-                }
-                if (titleLoad.data().rewardReceipts == null
-                        || !titleLoad.data().rewardReceipts.contains(plan.key)) {
-                    for (String t : plan.titles) {
-                        if (t == null || t.isBlank()) return false;
                     }
                 }
             }

@@ -3,7 +3,6 @@ package com.habitrain.lottery.client.gui.config;
 /** Stable navigation ids and translation keys for the operations console. */
 public enum ConfigSectionId {
     PLAYERS(Group.PLAYERS_AND_CONTENT, "players"),
-    TITLES(Group.PLAYERS_AND_CONTENT, "titles"),
     SKINS(Group.PLAYERS_AND_CONTENT, "skins"),
     SELF_SELECT(Group.PLAYERS_AND_CONTENT, "self_select"),
     CRATES(Group.OPERATIONS, "crates"),

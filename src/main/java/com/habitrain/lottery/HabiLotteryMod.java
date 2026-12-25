@@ -25,9 +25,6 @@ import com.habitrain.lottery.record.LocalMatchRecordStore;
 import com.habitrain.lottery.storage.MetaFeaturePaths;
 import com.habitrain.lottery.storage.PlayerLotteryStore;
 import com.habitrain.lottery.storage.WorldLotteryPaths;
-import com.habitrain.lottery.title.LocalTitleStore;
-import com.habitrain.lottery.title.TitlePaths;
-import com.habitrain.lottery.title.TitleService;
 import com.habitrain.lottery.util.FakePlayerGuards;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -72,7 +69,6 @@ public final class HabiLotteryMod implements ModInitializer {
         com.habitrain.lottery.skin.MatchSkinManifestNetwork.register();
         LotteryNetwork.registerServer();
         net.exmo.sre.record.MatchRecordStore.install(new com.habitrain.lottery.record.LotteryRecordProvider());
-        com.habitrain.lottery.bridge.LotteryTitleProvider.registerIfSupported();
         RoleCardProviderSpi.EVENT.register(new com.habitrain.lottery.bridge.LotteryCardProvider());
         QuestEvents.ROUND_QUEST.register(DailyTaskTracker::onQuestFinished);
         QuestEvents.AFTER_MINIGAME.register((player, pos, reward, id) -> DailyTaskTracker.onQuestFinished(player, id));
@@ -104,7 +100,6 @@ public final class HabiLotteryMod implements ModInitializer {
                 com.habitrain.lottery.card.SelfSelectRoleConfigService.load();
                 try {
                     MetaFeaturePaths.ensureDirs();
-                    TitlePaths.ensureDirs();
                 } catch (Exception e) {
                     LOGGER.warn("Failed creating meta feature dirs: {}", e.toString());
                 }
@@ -157,9 +152,6 @@ public final class HabiLotteryMod implements ModInitializer {
                         com.habitrain.lottery.daily.config.DailyTaskConfigService::onServerStopping);
                 runQuietly("DailyShopService.onServerStopping",
                         com.habitrain.lottery.daily.shop.DailyShopService::onServerStopping);
-                if (!runQuietly("LocalTitleStore.flushAll", () -> LocalTitleStore.get().flushAll())) {
-                    LOGGER.error("Title flushAll reported failures during server stopping");
-                }
                 // 注意：这里刻意用 lambda 而不是方法引用——本类同时有 Runnable 与
                 // BooleanSupplier 两个重载，void 方法的引用会变得含糊（编译期歧义）。
                 runQuietly("LocalMatchRecordStore.shutdownAndAwait",
@@ -169,7 +161,6 @@ public final class HabiLotteryMod implements ModInitializer {
             } finally {
                 // 清理动作本身也要保证执行完，且不影响其它模组的停服收尾。
                 runQuietly("shutdown reset", () -> {
-                    LocalTitleStore.get().reset();
                     com.habitrain.lottery.mail.MailService.onServerStopping();
                     com.habitrain.lottery.mail.LocalMailboxStore.clearRecoveredState();
                     BackpackJoinService.clearAll();
@@ -203,7 +194,6 @@ public final class HabiLotteryMod implements ModInitializer {
             LoginRewardService.onPlayerJoin(handler.player);
             // 登录即完成当日「每日登录」任务，奖励仍需玩家在面板上手动领取。
             DailyLoginRewardTask.onLogin(handler.player);
-            TitleService.onPlayerJoin(handler.player);
             UUID id = handler.player.getUUID();
             s.execute(() -> {
                 ServerPlayer p = s.getPlayerList().getPlayer(id);
@@ -223,7 +213,6 @@ public final class HabiLotteryMod implements ModInitializer {
             }
             if (handler.player != null) CrateService.cancelAnimations(handler.player.getUUID());
             PlayerLotteryStore.get().onPlayerQuit(handler.player);
-            LocalTitleStore.get().onPlayerQuit(handler.player);
             // 审核 B-05：限流器按 玩家×频道 记账，旧实现在本模组里从不 clear，
             // 内存随时间无限增长。核心的对应实现是在 DISCONNECT 里清理的。
             if (handler.player != null) {

@@ -1,6 +1,7 @@
 package com.habitrain.lottery.backpack;
 
 import com.habitrain.lottery.HabiLotteryMod;
+import com.habitrain.lottery.card.SelfSelectRoleConfigService;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -10,7 +11,7 @@ public final class LimitBreakCardService {
 
     /** One card in the virtual backpack grants exactly one additional use today. */
     public static boolean useFromBackpack(ServerPlayer player) {
-        if (player == null) return false;
+        if (player == null || !SelfSelectRoleConfigService.cardUseEnabled()) return false;
         if (LocalBackpackStore.limitBreakCards(player.getUUID()) < 1) return false;
         if (!DailyFactionCardService.grantBonusUse(player)) return false;
         if (!LocalBackpackStore.addLimitBreakCards(player.getUUID(), -1)) {

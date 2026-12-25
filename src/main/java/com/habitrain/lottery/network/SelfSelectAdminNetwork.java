@@ -149,10 +149,20 @@ public final class SelfSelectAdminNetwork {
             if (gate.status() != ChunkedJsonTransfer.GateStatus.COMPLETED) {
                 return;
             }
+            boolean previous = SelfSelectRoleConfigService.cardUseEnabled();
             String error = SelfSelectRoleConfigService.apply(gate.json());
+            if (error.isEmpty()) {
+                boolean enabled = SelfSelectRoleConfigService.cardUseEnabled();
+                if (enabled != previous) {
+                    var policy = new CardUsePolicyS2C(enabled);
+                    for (ServerPlayer online : ctx.server().getPlayerList().getPlayers()) {
+                        LotteryNetwork.sendIfSupported(online, policy);
+                    }
+                }
+                HabiLotteryMod.LOGGER.info("{} saved role card settings (cardUseEnabled={})",
+                        player.getGameProfile().getName(), enabled);
+            }
             send(player, gate.metadata(), error.isEmpty() ? "saved" : error);
-            if (error.isEmpty()) HabiLotteryMod.LOGGER.info("{} saved self-select role restrictions",
-                    player.getGameProfile().getName());
         }));
     }
 

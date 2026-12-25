@@ -16,14 +16,16 @@ public final class DailyRewardEntry {
     public static final String SKIN = "skin";
     public static final String CRATE = "crate";
     public static final String KEY = "key";
+    /** @deprecated Retired with the legacy lottery title system; retained only to skip old JSON entries. */
+    @Deprecated(forRemoval = true)
     public static final String TITLE = "title";
     /** Crate/key id meaning "any enabled crate, chosen on claim". */
     public static final String RANDOM = "*";
-    public static final String[] KINDS = {GREEN_APPLES, CARD, SELF_SELECT, LIMIT_BREAK, SKIN, CRATE, KEY, TITLE};
+    public static final String[] KINDS = {GREEN_APPLES, CARD, SELF_SELECT, LIMIT_BREAK, SKIN, CRATE, KEY};
     public static final String[] CARD_TYPES = {"civilian", "killer", "neutral", "neutral_for_killer"};
 
     public String kind = GREEN_APPLES;
-    /** Card type, skin {@code type/id}, crate id (or {@link #RANDOM}) or title text; unused for currency. */
+    /** Card type, skin {@code type/id}, or crate id (or {@link #RANDOM}); unused for currency. */
     public String id = "";
     public int amount = 1;
 
@@ -47,12 +49,12 @@ public final class DailyRewardEntry {
 
     /** Kinds that are single unlocks rather than stackable balances. */
     public static boolean isUnique(String kind) {
-        return SKIN.equals(kind) || TITLE.equals(kind);
+        return SKIN.equals(kind);
     }
 
     /** Kinds that must carry an {@link #id}. */
     public static boolean needsId(String kind) {
-        return CARD.equals(kind) || SKIN.equals(kind) || CRATE.equals(kind) || KEY.equals(kind) || TITLE.equals(kind);
+        return CARD.equals(kind) || SKIN.equals(kind) || CRATE.equals(kind) || KEY.equals(kind);
     }
 
     public static boolean isCardType(String id) {

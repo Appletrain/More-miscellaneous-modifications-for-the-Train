@@ -16,14 +16,13 @@ import net.minecraft.util.Mth;
 final class ConfigConsoleNavBar {
     static final ConfigSectionId[] SECTION_IDS = {
             ConfigSectionId.PLAYERS,
-            ConfigSectionId.TITLES,
             ConfigSectionId.SKINS,
             ConfigSectionId.CRATES,
             ConfigSectionId.MAIL,
             ConfigSectionId.DAILY,
             ConfigSectionId.SELF_SELECT
     };
-    private static final int[] NAV_ORDER = {0, 1, 2, 6, 3, 5, 4};
+    private static final int[] NAV_ORDER = {0, 1, 5, 2, 4, 3};
 
     private int[] tabX;
     private int[] tabY;

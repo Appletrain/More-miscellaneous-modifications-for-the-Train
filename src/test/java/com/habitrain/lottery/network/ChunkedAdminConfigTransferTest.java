@@ -1,7 +1,6 @@
 package com.habitrain.lottery.network;
 
 import com.google.gson.Gson;
-import com.habitrain.lottery.title.TitleCatalog;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -14,11 +13,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -43,75 +40,6 @@ class ChunkedAdminConfigTransferTest {
     @AfterEach
     void tearDown() {
         ChunkedJsonTransfer.clearAll();
-    }
-
-    @Test
-    void maxCapacityTitleCatalogC2SAndS2CChunksStayBelowWireLimitsAndPreserveEmoji() {
-        TitleCatalog maxCatalog = new TitleCatalog();
-        maxCatalog.revision = 88L;
-        for (int i = 0; i < TitleCatalog.MAX_TITLES; i++) {
-            String id = String.format("title_slot_%04d_%s", i, "x".repeat(48));
-            // Mix 3-byte CJK and 4-byte supplementary astral emoji (2 UTF-16 code units each) up to 256 chars
-            String display = ("§6星穹列车🌟🎁🚂荣耀称号#" + i + "_").concat("灿烂银河🌟".repeat(38));
-            display = trimCodePointSafe(display, TitleCatalog.MAX_DISPLAY_LENGTH);
-            maxCatalog.titles.add(new TitleCatalog.TitleEntry(id, display, i % 3 != 0));
-        }
-        assertNull(maxCatalog.validateAndNormalize());
-        String fullJson = GSON.toJson(maxCatalog);
-        assertTrue(fullJson.getBytes(StandardCharsets.UTF_8).length > 350_000,
-                "512-title CJK+Emoji catalog should exceed 350 KB UTF-8");
-
-        // 1) C2S TitleCatalogSaveC2S chunking + wire codec size check + server gate reassembly
-        TitleCatalogSaveC2S logicalSave = new TitleCatalogSaveC2S(fullJson, 88L);
-        List<TitleCatalogSaveC2S> c2sChunks = logicalSave.toWireChunks();
-        assertTrue(c2sChunks.size() >= 15, "Large catalog must split across multiple C2S chunks");
-
-        UUID adminId = UUID.fromString("00000000-0000-0000-0000-000000000901");
-        AtomicInteger rateLimitChecks = new AtomicInteger();
-        ChunkedJsonTransfer.GateResult<Long> finalGate = null;
-        for (int i = 0; i < c2sChunks.size(); i++) {
-            TitleCatalogSaveC2S decoded = encodeAssertBytesAndDecode(
-                    TitleCatalogSaveC2S.CODEC, c2sChunks.get(i), VANILLA_C2S_MAX_PAYLOAD_BYTES);
-            finalGate = ChunkedJsonTransfer.acceptAuthorizedC2S(
-                    adminId,
-                    "title_catalog_save",
-                    true,
-                    () -> {
-                        rateLimitChecks.incrementAndGet();
-                        return false;
-                    },
-                    decoded.json(),
-                    decoded.transferId(),
-                    decoded.chunkIndex(),
-                    decoded.chunkCount(),
-                    decoded.expectedRevision());
-            if (i < c2sChunks.size() - 1) {
-                assertEquals(ChunkedJsonTransfer.GateStatus.ACCEPTED_PARTIAL, finalGate.status());
-            }
-        }
-        assertEquals(1, rateLimitChecks.get(), "Rate limiter must only be evaluated on chunk 0");
-        assertNotNull(finalGate);
-        assertEquals(ChunkedJsonTransfer.GateStatus.COMPLETED, finalGate.status());
-        assertEquals(88L, finalGate.metadata());
-        assertEquals(fullJson, finalGate.json(), "C2S reassembled JSON must match byte-for-byte including Emoji");
-
-        // 2) S2C TitleSnapshotS2C chunking + wire codec size check + client assembler
-        TitleSnapshotS2C logicalSnap = new TitleSnapshotS2C(fullJson, "{}");
-        List<TitleSnapshotS2C> s2cChunks = logicalSnap.toWireChunks();
-        assertTrue(s2cChunks.size() >= 8);
-        TitleSnapshotS2C.Assembler snapAssembler = new TitleSnapshotS2C.Assembler();
-        TitleSnapshotS2C completedSnap = null;
-        for (int i = 0; i < s2cChunks.size(); i++) {
-            TitleSnapshotS2C decoded = encodeAssertBytesAndDecode(
-                    TitleSnapshotS2C.CODEC, s2cChunks.get(i), S2C_MAX_WIRE_BYTES);
-            completedSnap = snapAssembler.accept(decoded);
-            if (i < s2cChunks.size() - 1) {
-                assertNull(completedSnap);
-            }
-        }
-        assertNotNull(completedSnap);
-        assertEquals(fullJson, completedSnap.catalogJson());
-        assertEquals("{}", completedSnap.playersJson());
     }
 
     @Test
@@ -264,21 +192,21 @@ class ChunkedAdminConfigTransferTest {
 
         // Unauthorized caller rejected BEFORE buffering
         var unauth = ChunkedJsonTransfer.acceptAuthorizedC2S(
-                attackerId, "title_catalog_save", false, () -> false,
+                attackerId, "crate_config_save", false, () -> false,
                 "{\"a\":1}", tid, 0, 4, 0L);
         assertEquals(ChunkedJsonTransfer.GateStatus.UNAUTHORIZED, unauth.status());
         assertEquals(0, ChunkedJsonTransfer.activeServerTransfersForTest());
 
         // Rate-limited chunk 0 rejected BEFORE buffering
         var limited = ChunkedJsonTransfer.acceptAuthorizedC2S(
-                attackerId, "title_catalog_save", true, () -> true,
+                attackerId, "crate_config_save", true, () -> true,
                 "{\"a\":1}", tid, 0, 4, 0L);
         assertEquals(ChunkedJsonTransfer.GateStatus.RATE_LIMITED, limited.status());
         assertEquals(0, ChunkedJsonTransfer.activeServerTransfersForTest());
 
         // Out-of-order orphan chunk 1 without chunk 0 rejected cleanly
         var orphan = ChunkedJsonTransfer.acceptAuthorizedC2S(
-                attackerId, "title_catalog_save", true, () -> false,
+                attackerId, "crate_config_save", true, () -> false,
                 "{\"a\":1}", tid, 1, 4, 0L);
         assertEquals(ChunkedJsonTransfer.GateStatus.INVALID_CHUNK, orphan.status());
         assertEquals(0, ChunkedJsonTransfer.activeServerTransfersForTest());
@@ -300,17 +228,6 @@ class ChunkedAdminConfigTransferTest {
         } finally {
             buf.release();
         }
-    }
-
-    private static String trimCodePointSafe(String input, int maxChars) {
-        if (input.length() <= maxChars) {
-            return input;
-        }
-        int end = maxChars;
-        if (Character.isHighSurrogate(input.charAt(end - 1))) {
-            end--;
-        }
-        return input.substring(0, end);
     }
 
     private static String buildLargeUnicodeJsonPayload(int minUtf8Bytes) {

@@ -57,7 +57,17 @@ public final class DailyShopConfig {
         items.removeIf(java.util.Objects::isNull);
         if (items.size() > MAX_ITEMS) throw invalid("too_many_items", String.valueOf(items.size()));
         Set<String> ids = new HashSet<>();
-        for (DailyShopItem item : items) {
+        java.util.Iterator<DailyShopItem> it = items.iterator();
+        while (it.hasNext()) {
+            DailyShopItem item = it.next();
+            if (checks.allowLegacyTitleStrip() && DailyTaskConfig.stripLegacyTitleRewards(item.id, item.rewards)) {
+                if (item.rewards.isEmpty()) {
+                    com.habitrain.lottery.HabiLotteryMod.LOGGER.warn(
+                            "Skipping legacy daily shop item '{}' whose only rewards were retired titles", item.id);
+                    it.remove();
+                    continue;
+                }
+            }
             normalizeItem(item, checks);
             if (!ids.add(item.id)) throw invalid("duplicate_id", item.id);
         }

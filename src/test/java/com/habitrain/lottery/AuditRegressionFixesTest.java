@@ -5,15 +5,10 @@ import com.habitrain.lottery.api.skin.SkinDefinition;
 import com.habitrain.lottery.api.skin.SkinQuality;
 import com.habitrain.lottery.api.skin.SkinRegistrationTransaction;
 import com.habitrain.lottery.crate.CrateService;
-import com.habitrain.lottery.network.ChunkedJsonTransfer;
-import com.habitrain.lottery.network.TitlePageTransfer;
-import com.habitrain.lottery.network.TitlePlayerPageS2C;
 import com.habitrain.lottery.record.LocalMatchRecordStore;
 import com.habitrain.lottery.storage.PlayerLotteryData;
 import com.habitrain.lottery.storage.PlayerLotteryStore;
 import com.habitrain.lottery.storage.WorldLotteryPaths;
-import com.habitrain.lottery.title.LocalTitleStore;
-import com.habitrain.lottery.title.TitleCatalog;
 import net.exmo.sre.record.MatchRecord;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.AfterEach;
@@ -48,7 +43,6 @@ class AuditRegressionFixesTest {
     void tearDown() {
         HabiSkinApi.removeProvider("audit_test_provider");
         CrateService.onServerStopping();
-        LocalTitleStore.get().reset();
         PlayerLotteryStore.get().reset();
         WorldLotteryPaths.clear();
     }
@@ -100,28 +94,6 @@ class AuditRegressionFixesTest {
         assertEquals(420, snapshot.greenApples);
         snapshot.greenApples = 9999;
         assertEquals(420, store.peekCached(id).greenApples, "peekCached must return a defensive copy");
-    }
-
-    @Test
-    void titleCatalogCopyAndLocalTitleStoreIsolateCallerMutations() {
-        WorldLotteryPaths.initForTests(temp);
-        LocalTitleStore store = LocalTitleStore.get();
-
-        TitleCatalog initial = store.loadCatalog();
-        TitleCatalog.TitleEntry entry = new TitleCatalog.TitleEntry();
-        entry.id = "vip_star";
-        entry.display = "[VIP]";
-        initial.titles.add(entry);
-        assertTrue(store.saveCatalogChecked(initial));
-
-        TitleCatalog firstRead = store.loadCatalog();
-        assertEquals(1, firstRead.titles.size());
-        firstRead.titles.getFirst().display = "MUTATED_IN_CALLER";
-        firstRead.titles.clear();
-
-        TitleCatalog secondRead = store.loadCatalog();
-        assertEquals(1, secondRead.titles.size());
-        assertEquals("[VIP]", secondRead.titles.getFirst().display);
     }
 
     @Test
@@ -231,22 +203,6 @@ class AuditRegressionFixesTest {
         assertFalse(isolated.debited, "copyState must deep-copy PendingOpen scalar fields");
         assertEquals(1, isolated.rewards.size(), "copyState must deep-copy PendingOpen reward list");
         assertEquals(1, isolated.skinDelta.get("knife/test"), "copyState must deep-copy PendingOpen maps");
-    }
-
-    @Test
-    void titlePageAssemblerRejectsOversizedTotalUtf8AcrossValidChunks() {
-        TitlePageTransfer.Assembler assembler = new TitlePageTransfer.Assembler();
-        UUID transferId = UUID.randomUUID();
-        String chunkPayload = "中".repeat(TitlePageTransfer.CHUNK_CHARS / 2); // ~36KB UTF-8 per chunk
-        int chunkUtf8 = ChunkedJsonTransfer.utf8Length(chunkPayload);
-        int neededChunks = (ChunkedJsonTransfer.S2C_MAX_TOTAL_UTF8_BYTES / chunkUtf8) + 2;
-
-        TitlePlayerPageS2C completed = null;
-        for (int i = 0; i < neededChunks; i++) {
-            completed = assembler.accept(new TitlePlayerPageS2C(
-                    chunkPayload, 0, 1, 1, transferId, i, neededChunks));
-        }
-        assertNull(completed, "Assembler must drop transfers exceeding S2C_MAX_TOTAL_UTF8_BYTES");
     }
 
     @Test

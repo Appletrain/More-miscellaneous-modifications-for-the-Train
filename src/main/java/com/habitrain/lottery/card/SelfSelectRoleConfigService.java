@@ -2,6 +2,7 @@ package com.habitrain.lottery.card;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
 import com.habitrain.lottery.HabiLotteryMod;
 import com.habitrain.lottery.storage.AtomicJsonFiles;
 import com.habitrain.lottery.storage.WorldLotteryPaths;
@@ -57,7 +58,7 @@ public final class SelfSelectRoleConfigService {
         var loaded = AtomicJsonFiles.readJson(file, SelfSelectRoleConfig.class, GSON);
         if (loaded.corrupt()) {
             loadError = "corrupt";
-            HabiLotteryMod.LOGGER.error("Self-select role config is corrupt; self-selection is blocked until repaired");
+            HabiLotteryMod.LOGGER.error("Role card config is corrupt. New card uses are blocked until repaired");
             return;
         }
         try {
@@ -75,6 +76,12 @@ public final class SelfSelectRoleConfigService {
         }
     }
 
+    public static synchronized boolean cardUseEnabled() {
+        load();
+        return WorldLotteryPaths.ready() && readable && config.cardUseEnabled;
+    }
+
+    /** Keep role eligibility independent so existing reservations can still be resolved. */
     public static synchronized boolean isAllowed(ResourceLocation role) {
         load();
         if (!WorldLotteryPaths.ready() || !readable || role == null) return false;
@@ -112,8 +119,13 @@ public final class SelfSelectRoleConfigService {
         if (!writable) return loadError.isEmpty() ? "not_ready" : loadError;
         SelfSelectRoleConfig next;
         try {
-            next = GSON.fromJson(json, SelfSelectRoleConfig.class);
-            if (next == null) return "malformed";
+            JsonObject input = GSON.fromJson(json, JsonObject.class);
+            if (input == null) return "malformed";
+            // An older admin client editing only the role list must not reopen card use.
+            if (!input.has("cardUseEnabled")) input.addProperty("cardUseEnabled", config.cardUseEnabled);
+            if (!input.get("cardUseEnabled").isJsonPrimitive()
+                    || !input.getAsJsonPrimitive("cardUseEnabled").isBoolean()) return "malformed";
+            next = GSON.fromJson(input, SelfSelectRoleConfig.class);
             next.validate();
         } catch (RuntimeException invalid) {
             return "malformed";

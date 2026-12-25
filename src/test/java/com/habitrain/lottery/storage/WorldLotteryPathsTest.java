@@ -6,6 +6,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -56,7 +57,8 @@ class WorldLotteryPathsTest {
         assertEquals("backups/lottery/", WorldLotteryPaths.backupDisplayPrefix(dedicatedWorld, true));
 
         Path gameDir = temp.resolve("client");
-        Path spWorld = gameDir.resolve("saves/My:World..");
+        boolean isWindows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+        Path spWorld = gameDir.resolve("saves/" + (isWindows ? "My..World" : "My:World.."));
         Path spBackup = WorldLotteryPaths.resolveBackupRoot(gameDir, spWorld, false);
         assertEquals(gameDir.resolve("backups/lottery/My_World").toAbsolutePath().normalize(), spBackup);
         assertFalse(spBackup.startsWith(gameDir.resolve("saves").toAbsolutePath().normalize()));

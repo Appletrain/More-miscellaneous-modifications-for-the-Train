@@ -36,7 +36,8 @@ public enum HabiFailure {
     NOT_FOUND("未找到目标玩家", "message.habitrain_lottery.failure.not_found"),
     /** The player must be online for this operation. */
     PLAYER_OFFLINE("该操作需要玩家在线", "message.habitrain_lottery.failure.player_offline"),
-    /** The player does not own the title, so it cannot be set as current. */
+    /** Retired: kept for binary compatibility with downstream switch statements. */
+    @Deprecated(forRemoval = true)
     TITLE_NOT_OWNED("玩家未拥有该称号", "message.habitrain_lottery.failure.title_not_owned"),
     /** The mailbox JSON is unreadable; refusing to overwrite it. */
     MAILBOX_CORRUPT("邮箱存档损坏", "message.habitrain_lottery.failure.mailbox_corrupt"),

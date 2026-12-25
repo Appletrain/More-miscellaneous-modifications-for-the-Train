@@ -5,6 +5,7 @@ import com.habitrain.lottery.backpack.DailyFactionCardService;
 import com.habitrain.lottery.backpack.DailySelfSelectService;
 import com.habitrain.lottery.backpack.LocalBackpackStore;
 import com.habitrain.lottery.network.CardUseMenuS2C;
+import com.habitrain.lottery.network.CardUsePolicyS2C;
 import com.habitrain.lottery.network.ClientLotteryState;
 import com.habitrain.lottery.storage.PlayerLotteryStore;
 import com.habitrain.lottery.storage.WorldLotteryPaths;
@@ -150,6 +151,16 @@ class CardUseCooldownsTest {
         CardUseCooldowns.clear();
         assertEquals(0, CardUseCooldowns.remainingMatches(player));
         assertFalse(CardUseCooldowns.isOnCooldown(player));
+    }
+
+    @Test
+    void disablingCardsDoesNotLeakToTheNextServer() {
+        RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+        CardUsePolicyS2C.CODEC.encode(buf, new CardUsePolicyS2C(false));
+        ClientLotteryState.cardUseEnabled = CardUsePolicyS2C.CODEC.decode(buf).enabled();
+        assertFalse(ClientLotteryState.cardUseEnabled);
+        ClientLotteryState.resetAll();
+        assertTrue(ClientLotteryState.cardUseEnabled);
     }
 
     @Test

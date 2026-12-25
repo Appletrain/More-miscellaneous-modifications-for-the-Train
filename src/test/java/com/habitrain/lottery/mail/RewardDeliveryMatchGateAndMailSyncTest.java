@@ -9,7 +9,6 @@ import com.habitrain.lottery.storage.MetaFeaturePaths;
 import com.habitrain.lottery.storage.PlayerLotteryStore;
 import com.habitrain.lottery.storage.WorldLotteryPaths;
 import com.habitrain.lottery.time.LotteryDayClock;
-import com.habitrain.lottery.title.LocalTitleStore;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,7 +39,6 @@ class RewardDeliveryMatchGateAndMailSyncTest {
         PlayerStateGate.clearTestOverride();
         PlayerLotteryStore.get().reset();
         WorldLotteryPaths.initForTests(root);
-        LocalTitleStore.get().reset();
     }
 
     @AfterEach
@@ -49,7 +47,6 @@ class RewardDeliveryMatchGateAndMailSyncTest {
         LotteryDayClock.resetAll();
         ServerMatchGate.clearTestOverride();
         PlayerStateGate.clearTestOverride();
-        LocalTitleStore.get().reset();
         PlayerLotteryStore.get().reset();
         WorldLotteryPaths.clear();
     }

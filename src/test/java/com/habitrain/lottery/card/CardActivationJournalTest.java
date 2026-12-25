@@ -45,6 +45,26 @@ class CardActivationJournalTest {
         LotteryDayClock.resetAll();
     }
 
+    @Test void disabledCardsKeepBothBalancesAndQuotasAndStillAllowRefunds() {
+        assertEquals("", SelfSelectRoleConfigService.apply("{\"cardUseEnabled\":false}"));
+        assertNull(CardActivationJournal.activate(player, "killer", null));
+        assertFalse(CardUseService.consumeSelfSelect(player, net.minecraft.resources.ResourceLocation.parse("sre:killer")));
+        assertFalse(CardActivationJournal.hasPending(player));
+        assertEquals(2, LocalBackpackStore.loadResult(player).cards().get("killer"));
+        assertEquals(2, LocalBackpackStore.selfSelectCards(player));
+        assertEquals(0, store.getOrLoad(player).factionCardUsesToday);
+        assertEquals(0, store.getOrLoad(player).selfSelectUsesToday);
+
+        assertEquals("", SelfSelectRoleConfigService.apply("{\"revision\":1,\"cardUseEnabled\":true}"));
+        UUID reservation = CardActivationJournal.activate(player, "killer", null);
+        assertNotNull(reservation);
+        assertEquals("", SelfSelectRoleConfigService.apply("{\"revision\":2,\"cardUseEnabled\":false}"));
+        assertTrue(CardActivationJournal.contains(player, reservation));
+        assertTrue(CardActivationJournal.refund(player, reservation));
+        assertEquals(2, LocalBackpackStore.loadResult(player).cards().get("killer"));
+        assertEquals(0, store.getOrLoad(player).factionCardUsesToday);
+    }
+
     @Test void startupRefundsFactionAndSelfSelectExactlyOnceAfterCommittedDebit() {
         for (String kind : new String[]{"killer", "self_select"}) {
             UUID id = CardActivationJournal.activate(player, kind, "sre:killer");

@@ -1,7 +1,6 @@
 package com.habitrain.lottery.network;
 
 import com.google.gson.Gson;
-import com.habitrain.lottery.title.PlayerTitleData;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
 import io.netty.handler.codec.EncoderException;
@@ -26,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Regression tests for {@code B-10.1}, {@code B-10.2}, and {@code WP-05}:
  * <ul>
- *   <li>Admin player list & title player list pagination clamps {@code pageSize} to {@code 1..50},
+ *   <li>Admin player list pagination clamps {@code pageSize} to {@code 1..50},
  *       hydrates only the matched page slice (never all 10,000+ historical files), and keeps
  *       serialized UTF-8 payloads strictly under {@code 32 KB}.</li>
  *   <li>Pre-auth C2S config save codecs reject strings exceeding {@code 65_536} chars.</li>
@@ -93,45 +92,9 @@ class AdminPaginationCodecBoundsTest {
     }
 
     @Test
-    void titlePlayersPaginationHandlesTenThousandPlayersUnder32Kb() {
-        List<LotteryAdminServerHandlers.PlayerStub> tenThousand = new ArrayList<>(10_000);
-        for (int i = 0; i < 10_000; i++) {
-            UUID id = new UUID(0xCAFE_BABE_0000_0000L, i);
-            tenThousand.add(new LotteryAdminServerHandlers.PlayerStub(
-                    id, "Conductor_" + String.format("%05d", i), i == 0));
-        }
-
-        AtomicInteger loadedCount = new AtomicInteger();
-        TitlePlayerPageS2C page = LotteryTitleServerHandlers.buildPaginatedTitlePlayers(
-                tenThousand,
-                "",
-                2,
-                999, // Clamps to 50
-                uuid -> {
-                    loadedCount.incrementAndGet();
-                    PlayerTitleData d = new PlayerTitleData();
-                    d.owned = List.of("§6星穹列车长", "§b无名客", "§d银河漫游者");
-                    d.current = "§6星穹列车长";
-                    return d;
-                }
-        );
-
-        assertTrue(loadedCount.get() <= 50,
-                "Title loader must be called <= 50 times, actual: " + loadedCount.get());
-        assertEquals(2, page.page());
-        assertEquals(200, page.totalPages());
-        assertEquals(10_000, page.totalMatched());
-
-        int utf8Bytes = page.playersJson().getBytes(StandardCharsets.UTF_8).length;
-        assertTrue(utf8Bytes < THIRTY_TWO_KB,
-                "TitlePlayerPageS2C JSON must stay < 32 KB, actual bytes: " + utf8Bytes);
-    }
-
-    @Test
     void c2sSaveCodecsEnforceChunkCharCapBelowVanilla32KbAndRoundTripPaginatedPayloads() {
         assertEquals(ChunkedJsonTransfer.C2S_CHUNK_CHARS, LotteryNetwork.ADMIN_C2S_JSON_MAX_CHARS);
         assertEquals(262_144, LotteryNetwork.ADMIN_S2C_JSON_MAX_CHARS);
-        assertEquals(ChunkedJsonTransfer.C2S_CHUNK_CHARS, TitleCatalogSaveC2S.MAX_JSON_CHARS);
         assertEquals(ChunkedJsonTransfer.C2S_CHUNK_CHARS, CrateNetwork.C2S_SAVE_MAX_CHARS);
         assertEquals(ChunkedJsonTransfer.C2S_CHUNK_CHARS, DailyShopNetwork.C2S_SAVE_MAX_CHARS);
         assertEquals(ChunkedJsonTransfer.C2S_CHUNK_CHARS, DailyTaskAdminNetwork.C2S_SAVE_MAX_CHARS);
@@ -140,8 +103,6 @@ class AdminPaginationCodecBoundsTest {
                 "Worst-case 3-byte UTF-8 C2S chunk must stay strictly < 32,767 vanilla C2S limit");
 
         String oversized = "x".repeat(ChunkedJsonTransfer.C2S_CHUNK_CHARS + 1);
-        assertRejectsOversizedC2S(TitleCatalogSaveC2S.CODEC,
-                new TitleCatalogSaveC2S(oversized, 1L));
         assertRejectsOversizedC2S(CrateNetwork.ConfigSaveC2S.CODEC,
                 new CrateNetwork.ConfigSaveC2S(oversized));
         assertRejectsOversizedC2S(DailyShopNetwork.SaveC2S.CODEC,
@@ -151,7 +112,7 @@ class AdminPaginationCodecBoundsTest {
         assertRejectsOversizedC2S(SelfSelectAdminNetwork.SaveC2S.CODEC,
                 new SelfSelectAdminNetwork.SaveC2S("req-1", oversized));
 
-        // Round-trip paginated C2S/S2C payloads and clamping on decode
+        // Round-trip paginated C2S payloads and clamping on decode
         PlayerListRequestC2S decodedReq = roundTrip(
                 PlayerListRequestC2S.CODEC,
                 new PlayerListRequestC2S("alice", 3, 200));
@@ -159,29 +120,12 @@ class AdminPaginationCodecBoundsTest {
         assertEquals(3, decodedReq.page());
         assertEquals(50, decodedReq.pageSize());
 
-        TitlePlayerPageS2C decodedTitlePage = roundTrip(
-                TitlePlayerPageS2C.CODEC,
-                new TitlePlayerPageS2C("{\"k\":1}", 1, 4, 175));
-        assertEquals("{\"k\":1}", decodedTitlePage.playersJson());
-        assertEquals(1, decodedTitlePage.page());
-        assertEquals(4, decodedTitlePage.totalPages());
-        assertEquals(175, decodedTitlePage.totalMatched());
-
-        TitleCatalogSaveC2S decodedSave = roundTrip(
-                TitleCatalogSaveC2S.CODEC,
-                new TitleCatalogSaveC2S("{\"titles\":[]}", 42L));
-        assertEquals("{\"titles\":[]}", decodedSave.json());
-        assertEquals(42L, decodedSave.expectedRevision());
-
         // Verify ClientLotteryState.resetAll() resets pagination fields cleanly
         ClientLotteryState.playerListPage = 7;
         ClientLotteryState.playerListTotalPages = 19;
-        ClientLotteryState.titlePlayersPage = 4;
         ClientLotteryState.resetAll();
         assertEquals(0, ClientLotteryState.playerListPage);
         assertEquals(1, ClientLotteryState.playerListTotalPages);
-        assertEquals(0, ClientLotteryState.titlePlayersPage);
-        assertEquals(1, ClientLotteryState.titlePlayersTotalPages);
     }
 
     private static <T> void assertRejectsOversizedC2S(
@@ -203,9 +147,6 @@ class AdminPaginationCodecBoundsTest {
             }
             new FriendlyByteBuf(maliciousWire).writeUtf(
                     "a".repeat(ChunkedJsonTransfer.C2S_CHUNK_CHARS + 1), 100_000);
-            if (oversizedPayload instanceof TitleCatalogSaveC2S) {
-                maliciousWire.writeVarLong(0L);
-            }
             maliciousWire.writeUUID(ChunkedJsonTransfer.LOGICAL_TRANSFER);
             maliciousWire.writeVarInt(0);
             maliciousWire.writeVarInt(1);

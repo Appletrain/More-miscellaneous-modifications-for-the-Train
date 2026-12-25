@@ -19,15 +19,6 @@ public final class ClientLotteryState {
     public static String lastBackupJson = "";
     public static int lastBackupVersion;
     public static String lastAdminMessage = "";
-    /** Full title catalog JSON from last {@link TitleSnapshotS2C}. */
-    public static String titleCatalogJson = "";
-    /** Compact paginated players map JSON: {@code uuid -> {name,online,owned,current,revision}}. */
-    public static String titlePlayersJson = "";
-    public static int titlePlayersPage;
-    public static int titlePlayersTotalPages = 1;
-    public static int titlePlayersTotalMatched;
-    public static String titlePlayersQuery = "";
-    public static int titleVersion;
     /** Mailbox list JSON from last {@code MailboxPages.Snapshot} / {@link MailboxListS2C}. */
     public static String mailboxJson = "";
     public static int mailboxVersion;
@@ -36,6 +27,8 @@ public final class ClientLotteryState {
     public static int mailboxTotal;
     public static int mailboxUnclaimed = -1;
     public static int greenApples;
+    /** Servers predating the policy packet always allow card use. */
+    public static boolean cardUseEnabled = true;
     /** Card-use menu state from {@link CardUseMenuS2C}. */
     public static String cardUseMenuQuestKey = "";
     public static int cardUseRemainingUses;
@@ -60,13 +53,6 @@ public final class ClientLotteryState {
         lastBackupJson = "";
         lastBackupVersion++;
         lastAdminMessage = "";
-        titleCatalogJson = "";
-        titlePlayersJson = "";
-        titlePlayersPage = 0;
-        titlePlayersTotalPages = 1;
-        titlePlayersTotalMatched = 0;
-        titlePlayersQuery = "";
-        titleVersion++;
         mailboxJson = "";
         mailboxOffset = 0;
         mailboxNext = -1;
@@ -74,6 +60,7 @@ public final class ClientLotteryState {
         mailboxUnclaimed = -1;
         mailboxVersion++;
         greenApples = 0;
+        cardUseEnabled = true;
         cardUseMenuQuestKey = "";
         cardUseRemainingUses = 0;
         cardUseRemainingSelfUses = 0;

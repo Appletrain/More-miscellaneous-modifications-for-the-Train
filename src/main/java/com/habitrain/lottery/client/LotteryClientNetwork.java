@@ -1,10 +1,6 @@
 package com.habitrain.lottery.client;
 
 import com.google.gson.Gson;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.google.gson.reflect.TypeToken;
 import com.habitrain.lottery.HabiLotteryMod;
 import com.habitrain.lottery.client.gui.CardGuiGameState;
@@ -17,6 +13,7 @@ import com.habitrain.lottery.network.BackupDataS2C;
 import com.habitrain.lottery.network.BackupRequestC2S;
 import com.habitrain.lottery.network.CardUseConfirmC2S;
 import com.habitrain.lottery.network.CardUseMenuS2C;
+import com.habitrain.lottery.network.CardUsePolicyS2C;
 import com.habitrain.lottery.network.ChunkedJsonTransfer;
 import com.habitrain.lottery.network.ClientLoginState;
 import com.habitrain.lottery.network.ClientLotteryState;
@@ -36,28 +33,14 @@ import com.habitrain.lottery.network.PlayerCardModifyC2S;
 import com.habitrain.lottery.network.PlayerGreenApplesModifyC2S;
 import com.habitrain.lottery.network.PlayerListRequestC2S;
 import com.habitrain.lottery.network.PlayerListS2C;
-import com.habitrain.lottery.network.TitleCatalogSaveC2S;
-import com.habitrain.lottery.network.TitlePageTransfer;
-import com.habitrain.lottery.network.TitlePlayerModifyC2S;
-import com.habitrain.lottery.network.TitlePlayerPageRequestC2S;
-import com.habitrain.lottery.network.TitlePlayerPageS2C;
-import com.habitrain.lottery.network.TitleSnapshotRequestC2S;
-import com.habitrain.lottery.network.TitleSnapshotS2C;
 import com.habitrain.lottery.network.WarehouseNetwork;
-import com.habitrain.lottery.title.TitleCatalog;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -73,53 +56,8 @@ public final class LotteryClientNetwork {
     private record PlayerListMeta(int page, int totalPages, int totalMatched) {
     }
 
-    /** Immutable pre-parsed player title summary cached on packet arrival ({@code I-22}, {@code I-10}). */
-    public record TitlePlayerSummary(
-            String uuid,
-            String name,
-            boolean online,
-            List<String> owned,
-            String current,
-            long revision
-    ) {
-        public TitlePlayerSummary {
-            uuid = uuid == null ? "" : uuid;
-            name = name == null ? "" : name;
-            owned = owned == null || owned.isEmpty() ? List.of() : List.copyOf(owned);
-            current = current == null ? "" : current;
-            revision = Math.max(0L, revision);
-        }
-
-        public TitlePlayerSummary(
-                String uuid,
-                String name,
-                boolean online,
-                List<String> owned,
-                String current
-        ) {
-            this(uuid, name, online, owned, current, 0L);
-        }
-    }
-
-    private record ParsedTitlePlayersView(
-            String rawJson,
-            Map<String, TitlePlayerSummary> byUuid,
-            Map<String, String> currentByUuid,
-            Map<String, List<String>> ownedByUuid
-    ) {
-        static final ParsedTitlePlayersView EMPTY =
-                new ParsedTitlePlayersView("", Map.of(), Map.of(), Map.of());
-    }
-
-    private static volatile ParsedTitlePlayersView parsedTitlePlayers = ParsedTitlePlayersView.EMPTY;
-    private static final TitlePageTransfer.Assembler TITLE_PAGE_TRANSFER =
-            new TitlePageTransfer.Assembler();
-    private static final TitleSnapshotS2C.Assembler TITLE_SNAPSHOT_TRANSFER =
-            new TitleSnapshotS2C.Assembler();
     private static final ChunkedJsonTransfer.Assembler<PlayerListMeta> PLAYER_LIST_TRANSFER =
             ChunkedJsonTransfer.newClientS2CAssembler();
-    private static volatile String cachedCatalogRaw = "";
-    private static volatile long cachedCatalogRevision = 0L;
 
     private LotteryClientNetwork() {
     }
@@ -139,16 +77,11 @@ public final class LotteryClientNetwork {
 
     /** Resets all client-side caches on world/server disconnect and join ({@code B-23.1}). */
     public static void resetAllClientCaches() {
-        TITLE_PAGE_TRANSFER.reset();
-        TITLE_SNAPSHOT_TRANSFER.reset();
         PLAYER_LIST_TRANSFER.reset();
         CrateClientNetwork.resetAssemblers();
         DailyTaskAdminClient.resetAssembler();
         DailyShopClient.resetAssembler();
         ClientLotteryState.resetAll();
-        parsedTitlePlayers = ParsedTitlePlayersView.EMPTY;
-        cachedCatalogRaw = "";
-        cachedCatalogRevision = 0L;
         CardGuiGameState.invalidate();
         SelfSelectAdminClient.reset();
     }
@@ -283,32 +216,18 @@ public final class LotteryClientNetwork {
                 ClientLotteryState.mailboxVersion++;
             });
         });
-        ClientPlayNetworking.registerGlobalReceiver(TitleSnapshotS2C.TYPE, (payload, context) -> {
-            context.client().execute(() -> {
-                TitleSnapshotS2C complete = TITLE_SNAPSHOT_TRANSFER.accept(payload);
-                if (complete != null) {
-                    applyTitleSnapshot(complete);
-                }
-            });
-        });
-        ClientPlayNetworking.registerGlobalReceiver(TitlePlayerPageS2C.TYPE, (payload, context) -> {
-            context.client().execute(() -> {
-                var complete = TITLE_PAGE_TRANSFER.accept(payload);
-                if (complete == null) return;
-                String playersJson = complete.playersJson();
-                ClientLotteryState.titlePlayersJson = playersJson;
-                ClientLotteryState.titlePlayersPage = Math.max(0, complete.page());
-                ClientLotteryState.titlePlayersTotalPages = Math.max(1, complete.totalPages());
-                ClientLotteryState.titlePlayersTotalMatched = Math.max(0, complete.totalMatched());
-                parsedTitlePlayers = parseTitlePlayersView(playersJson);
-                ClientLotteryState.titleVersion++;
-            });
-        });
         ClientPlayNetworking.registerGlobalReceiver(WarehouseNetwork.Snapshot.TYPE,
                 (payload, context) -> context.client().execute(() -> {
                     if (context.client().screen instanceof WarehouseScreen screen)
                         screen.receive(payload);
                 }));
+        ClientPlayNetworking.registerGlobalReceiver(CardUsePolicyS2C.TYPE, (payload, context) -> {
+            var connection = context.player().connection;
+            context.client().execute(() -> {
+                if (context.client().getConnection() != connection || !connection.getConnection().isConnected()) return;
+                ClientLotteryState.cardUseEnabled = payload.enabled();
+            });
+        });
         ClientPlayNetworking.registerGlobalReceiver(CardUseMenuS2C.TYPE, (payload, context) -> {
             context.client().execute(() -> {
                 ClientLotteryState.cardUseRemainingUses = payload.remainingUses();
@@ -330,147 +249,6 @@ public final class LotteryClientNetwork {
                     screen.receiveCardMenu(payload);
             });
         });
-    }
-
-    public static void applyTitleSnapshot(TitleSnapshotS2C payload) {
-        if (payload == null) {
-            return;
-        }
-        String catalogJson = payload.catalogJson() == null ? "" : payload.catalogJson();
-        String playersJson = payload.playersJson() == null ? "" : payload.playersJson();
-        ClientLotteryState.titleCatalogJson = catalogJson;
-        updateCachedCatalogRevision(catalogJson);
-        String activeQuery = ClientLotteryState.titlePlayersQuery;
-        boolean hasActivePaginationOrFilter = ClientLotteryState.titlePlayersPage > 0
-                || (activeQuery != null && !activeQuery.isEmpty());
-        String existingPlayers = ClientLotteryState.titlePlayersJson;
-        if (!hasActivePaginationOrFilter || existingPlayers == null || existingPlayers.isEmpty()
-                || !ClientLotteryState.op) {
-            ClientLotteryState.titlePlayersJson = playersJson;
-            parsedTitlePlayers = parseTitlePlayersView(playersJson);
-        }
-        ClientLotteryState.titleVersion++;
-    }
-
-    private static ParsedTitlePlayersView ensureTitlePlayersParsed() {
-        String raw = ClientLotteryState.titlePlayersJson;
-        String safe = raw == null ? "" : raw;
-        ParsedTitlePlayersView current = parsedTitlePlayers;
-        if (Objects.equals(current.rawJson(), safe)) {
-            return current;
-        }
-        ParsedTitlePlayersView rebuilt = parseTitlePlayersView(safe);
-        parsedTitlePlayers = rebuilt;
-        return rebuilt;
-    }
-
-    private static ParsedTitlePlayersView parseTitlePlayersView(String json) {
-        String safe = json == null ? "" : json;
-        if (safe.isBlank()) {
-            return new ParsedTitlePlayersView(safe, Map.of(), Map.of(), Map.of());
-        }
-        try {
-            JsonElement parsed = JsonParser.parseString(safe);
-            if (parsed == null || !parsed.isJsonObject()) {
-                return new ParsedTitlePlayersView(safe, Map.of(), Map.of(), Map.of());
-            }
-            JsonObject root = parsed.getAsJsonObject();
-            Map<String, TitlePlayerSummary> byUuid = new LinkedHashMap<>(root.size());
-            Map<String, String> currentByUuid = new LinkedHashMap<>(root.size());
-            Map<String, List<String>> ownedByUuid = new LinkedHashMap<>(root.size());
-            for (Map.Entry<String, JsonElement> entry : root.entrySet()) {
-                String uuid = entry.getKey();
-                JsonElement value = entry.getValue();
-                if (uuid == null || uuid.isBlank() || value == null || !value.isJsonObject()) {
-                    continue;
-                }
-                JsonObject obj = value.getAsJsonObject();
-                String name = getString(obj, "name");
-                boolean online = obj.has("online") && obj.get("online").isJsonPrimitive()
-                        && obj.get("online").getAsBoolean();
-                String current = getString(obj, "current");
-                long revision = obj.has("revision") && obj.get("revision").isJsonPrimitive()
-                        ? Math.max(0L, obj.get("revision").getAsLong())
-                        : 0L;
-                List<String> owned = List.of();
-                if (obj.has("owned") && obj.get("owned").isJsonArray()) {
-                    JsonArray arr = obj.getAsJsonArray("owned");
-                    List<String> tmp = new ArrayList<>(arr.size());
-                    for (JsonElement el : arr) {
-                        if (el != null && el.isJsonPrimitive()) {
-                            String item = el.getAsString();
-                            if (item != null && !item.isEmpty()) {
-                                tmp.add(item);
-                            }
-                        }
-                    }
-                    owned = tmp.isEmpty() ? List.of() : List.copyOf(tmp);
-                }
-                byUuid.put(uuid, new TitlePlayerSummary(uuid, name, online, owned, current, revision));
-                currentByUuid.put(uuid, current);
-                ownedByUuid.put(uuid, owned);
-            }
-            return new ParsedTitlePlayersView(
-                    safe,
-                    Collections.unmodifiableMap(byUuid),
-                    Collections.unmodifiableMap(currentByUuid),
-                    Collections.unmodifiableMap(ownedByUuid));
-        } catch (Exception e) {
-            return new ParsedTitlePlayersView(safe, Map.of(), Map.of(), Map.of());
-        }
-    }
-
-    private static String getString(JsonObject obj, String key) {
-        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull() || !obj.get(key).isJsonPrimitive()) {
-            return "";
-        }
-        String s = obj.get(key).getAsString();
-        return s == null ? "" : s;
-    }
-
-    private static void updateCachedCatalogRevision(String catalogJson) {
-        String safe = catalogJson == null ? "" : catalogJson;
-        long rev = 0L;
-        if (!safe.isBlank()) {
-            try {
-                TitleCatalog catalog = GSON.fromJson(safe, TitleCatalog.class);
-                if (catalog != null) {
-                    rev = Math.max(0L, catalog.revision);
-                }
-            } catch (Exception ignored) {
-            }
-        }
-        cachedCatalogRaw = safe;
-        cachedCatalogRevision = rev;
-    }
-
-    public static long currentTitleCatalogRevision() {
-        String raw = ClientLotteryState.titleCatalogJson;
-        String safe = raw == null ? "" : raw;
-        if (!Objects.equals(cachedCatalogRaw, safe)) {
-            updateCachedCatalogRevision(safe);
-        }
-        return cachedCatalogRevision;
-    }
-
-    public static Map<String, TitlePlayerSummary> cachedTitlePlayers() {
-        return ensureTitlePlayersParsed().byUuid();
-    }
-
-    public static Map<String, String> cachedTitlePlayerCurrent() {
-        return ensureTitlePlayersParsed().currentByUuid();
-    }
-
-    public static Map<String, List<String>> cachedTitlePlayerOwned() {
-        return ensureTitlePlayersParsed().ownedByUuid();
-    }
-
-    public static OptionalLong cachedTitlePlayerRevision(String uuid) {
-        if (uuid == null || uuid.isBlank()) {
-            return OptionalLong.empty();
-        }
-        TitlePlayerSummary summary = ensureTitlePlayersParsed().byUuid().get(uuid);
-        return summary == null ? OptionalLong.empty() : OptionalLong.of(summary.revision());
     }
 
     private static String sanitizeQuery(String query) {
@@ -574,86 +352,6 @@ public final class LotteryClientNetwork {
         }
         try {
             ClientPlayNetworking.send(BackupRequestC2S.INSTANCE);
-            return true;
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    public static boolean clientSaveTitleCatalog(String json) {
-        return clientSaveTitleCatalog(json, currentTitleCatalogRevision());
-    }
-
-    public static boolean clientSaveTitleCatalog(String json, long expectedRevision) {
-        if (!canSendPlay()) {
-            return false;
-        }
-        try {
-            TitleCatalogSaveC2S logical = new TitleCatalogSaveC2S(
-                    json == null ? "" : json,
-                    Math.max(0L, expectedRevision));
-            for (TitleCatalogSaveC2S chunk : logical.toWireChunks()) {
-                ClientPlayNetworking.send(chunk);
-            }
-            return true;
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    public static boolean clientTitleModify(String mode, String targetUuid, String payload) {
-        long rev = cachedTitlePlayerRevision(targetUuid).orElse(0L);
-        return clientTitleModify(mode, targetUuid, payload, rev);
-    }
-
-    public static boolean clientTitleModify(String mode, String targetUuid, String payload, long expectedRevision) {
-        if (!canSendPlay()) {
-            return false;
-        }
-        try {
-            ClientPlayNetworking.send(new TitlePlayerModifyC2S(
-                    mode == null ? "" : mode,
-                    targetUuid == null ? "" : targetUuid,
-                    payload == null ? "" : payload,
-                    Math.max(0L, expectedRevision)));
-            return true;
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    public static boolean clientRequestTitleSnapshot() {
-        if (!canSendPlay()) {
-            return false;
-        }
-        try {
-            ClientPlayNetworking.send(TitleSnapshotRequestC2S.INSTANCE);
-            return true;
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    public static boolean clientRequestTitlePlayerPage() {
-        return clientRequestTitlePlayerPage(
-                ClientLotteryState.titlePlayersQuery,
-                ClientLotteryState.titlePlayersPage,
-                TitlePlayerPageRequestC2S.DEFAULT_PAGE_SIZE);
-    }
-
-    public static boolean clientRequestTitlePlayerPage(String query, int page, int pageSize) {
-        try {
-            if (!ClientPlayNetworking.canSend(TitlePlayerPageRequestC2S.TYPE)) {
-                return false;
-            }
-            String q = sanitizeQuery(query);
-            int p = Math.max(0, page);
-            int ps = clampPageSize(
-                    pageSize,
-                    TitlePlayerPageRequestC2S.DEFAULT_PAGE_SIZE,
-                    TitlePlayerPageRequestC2S.MAX_PAGE_SIZE);
-            ClientLotteryState.titlePlayersQuery = q;
-            ClientPlayNetworking.send(new TitlePlayerPageRequestC2S(q, p, ps));
             return true;
         } catch (Throwable t) {
             return false;

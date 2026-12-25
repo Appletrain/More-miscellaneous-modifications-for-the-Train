@@ -258,7 +258,6 @@ final class DailyTaskUiText {
             case DailyRewardEntry.CRATE -> reward.id.isEmpty() ? s("reward.kind.crate") : crateName(reward.id);
             case DailyRewardEntry.KEY -> reward.id.isEmpty() ? s("reward.kind.key")
                     : DailyRewardEntry.RANDOM.equals(reward.id) ? s("reward.random_key") : s("reward.key_of", crateName(reward.id));
-            case DailyRewardEntry.TITLE -> s("reward.title_of", reward.id);
             default -> reward.kind;
         };
         return DailyRewardEntry.isUnique(reward.kind) ? name : name + " ×" + reward.amount;

@@ -11,8 +11,6 @@ import com.habitrain.lottery.mail.MailReward;
 import com.habitrain.lottery.storage.PlayerLotteryStore;
 import com.habitrain.lottery.storage.WorldLotteryPaths;
 import com.habitrain.lottery.testutil.TestRegistryResetExtension;
-import com.habitrain.lottery.title.TitlePaths;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -26,8 +24,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Regression coverage for Audit I-19, I-20, N-05, and N-11:
- * positive mail reward amounts, server-thread & deferred-flush guards, {@code CORRUPT_STORAGE}
- * on {@link HabiTitleApi#setCurrent} when clearing, and unmodifiable collection returns.
+ * positive mail reward amounts, server-thread & deferred-flush guards, retired
+ * {@link HabiTitleApi} no-op compatibility stub, and unmodifiable collection returns.
  */
 @ExtendWith(TestRegistryResetExtension.class)
 class PublicApiContractAndImmutabilityTest {
@@ -78,15 +76,16 @@ class PublicApiContractAndImmutabilityTest {
     }
 
     @Test
-    void titleApiSetCurrentClearingReportsCorruptStorageInsteadOfWriteFailed() throws Exception {
+    void retiredTitleApiReturnsEmptyReadsAndInvalidOperationWrites() {
         UUID player = UUID.randomUUID();
-        TitlePaths.ensureDirs();
-        Path playerTitleFile = TitlePaths.playerFile(player);
-        Files.writeString(playerTitleFile, "{corrupt json!!!");
-
-        assertEquals(HabiFailure.CORRUPT_STORAGE, HabiTitleApi.setCurrent(player, "").failure());
-        assertEquals(HabiFailure.CORRUPT_STORAGE, HabiTitleApi.setCurrent(player, null).failure());
-        assertEquals(HabiFailure.CORRUPT_STORAGE, HabiTitleApi.setCurrent(player, "Champion").failure());
+        assertTrue(HabiTitleApi.owned(player).isEmpty());
+        assertEquals("", HabiTitleApi.current(player));
+        assertEquals(HabiFailure.INVALID_OPERATION, HabiTitleApi.grant(player, "Champion").failure());
+        assertEquals(HabiFailure.INVALID_OPERATION, HabiTitleApi.revoke(player, "Champion").failure());
+        assertEquals(HabiFailure.INVALID_OPERATION, HabiTitleApi.setCurrent(player, "").failure());
+        assertEquals(HabiFailure.INVALID_OPERATION, HabiTitleApi.setCurrent(player, null).failure());
+        assertEquals(HabiFailure.INVALID_OPERATION, HabiTitleApi.setCurrent(player, "Champion").failure());
+        assertEquals(HabiFailure.INVALID_OPERATION, HabiTitleApi.clear(player).failure());
     }
 
     @Test
@@ -124,7 +123,7 @@ class PublicApiContractAndImmutabilityTest {
                     HabiCardApi.add(player, HabiCardKind.SELF_SELECT, 1).failure());
             assertEquals(HabiFailure.NOT_READY,
                     HabiSkinPlayerApi.unlock(player, "back", "cape_one").failure());
-            assertEquals(HabiFailure.NOT_READY, HabiTitleApi.grant(player, "Hero").failure());
+            assertEquals(HabiFailure.INVALID_OPERATION, HabiTitleApi.grant(player, "Hero").failure());
             assertFalse(HabiMailApi.send(player, HabiMailApi.greenApples("Sys", "Hi", "Body", 5)));
         } finally {
             PlayerLotteryStore.get().endDeferredFlush();
@@ -139,7 +138,6 @@ class PublicApiContractAndImmutabilityTest {
                 .build());
         assertTrue(HabiSkinPlayerApi.unlock(player, "hat", "crown").ok());
         assertTrue(HabiSkinPlayerApi.equip(player, "hat", "crown").ok());
-        assertTrue(HabiTitleApi.grant(player, "Pioneer").ok());
 
         SkinItems.bindItem(ResourceLocation.parse("immut_test:dagger"), "knife");
         HabiSystemItemApi.register(new HabiSystemItemApi.Definition(

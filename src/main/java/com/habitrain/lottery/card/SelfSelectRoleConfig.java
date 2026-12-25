@@ -6,11 +6,12 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 
-/** World-owned self-select restrictions. Unlisted roles, including new providers, are allowed. */
+/** World-owned card policy. Existing worlds and unlisted roles default to allowed. */
 public final class SelfSelectRoleConfig {
     public static final int SCHEMA_VERSION = 1;
     public int schemaVersion = SCHEMA_VERSION;
     public long revision;
+    public boolean cardUseEnabled = true;
     public boolean restrictionsEnabled = true;
     public Set<String> disabledRoles = new LinkedHashSet<>();
 
@@ -18,6 +19,7 @@ public final class SelfSelectRoleConfig {
         SelfSelectRoleConfig copy = new SelfSelectRoleConfig();
         copy.schemaVersion = schemaVersion;
         copy.revision = revision;
+        copy.cardUseEnabled = cardUseEnabled;
         copy.restrictionsEnabled = restrictionsEnabled;
         copy.disabledRoles = new LinkedHashSet<>(disabledRoles);
         return copy;
