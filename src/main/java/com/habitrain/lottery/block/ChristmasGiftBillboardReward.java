@@ -9,11 +9,11 @@ import net.minecraft.server.level.ServerPlayer;
 
 /**
  * Server-side reward claim logic for {@link ChristmasGiftBillboardBlock}:
- * grants {@code hat/chickenonhead} via {@link HabiSkinPlayerApi} once per player.
+ * grants {@code hat/chick_growth} via {@link HabiSkinPlayerApi} once per player.
  */
 public final class ChristmasGiftBillboardReward {
     public static final String SKIN_TYPE = "hat";
-    public static final String SKIN_ID = "chickenonhead";
+    public static final String SKIN_ID = "chick_growth";
 
     public static final String MSG_CLAIMED = "message.habitrain_lottery.christmas_gift_billboard.claimed";
     public static final String MSG_ALREADY_CLAIMED = "message.habitrain_lottery.christmas_gift_billboard.already_claimed";

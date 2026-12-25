@@ -44,7 +44,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * 2-block-tall Christmas Gift standalone billboard (pedestal, twin steel posts, rear crossbars,
  * notched hazard-striped steel frame and artwork panel). Right-clicking either half grants the
- * {@code hat/chickenonhead} reward skin via {@link ChristmasGiftBillboardReward} and notifies the player in chat.
+ * {@code hat/chick_growth} reward skin via {@link ChristmasGiftBillboardReward} and notifies the player in chat.
  */
 public final class ChristmasGiftBillboardBlock extends Block {
     public static final MapCodec<ChristmasGiftBillboardBlock> CODEC =

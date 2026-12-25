@@ -19,9 +19,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class ChristmasGiftBillboardRewardTest {
 
     @Test
-    void rewardTargetsChickenOnHeadHat() {
+    void rewardTargetsChickGrowthHat() {
         assertEquals("hat", ChristmasGiftBillboardReward.SKIN_TYPE);
-        assertEquals("chickenonhead", ChristmasGiftBillboardReward.SKIN_ID);
+        assertEquals("chick_growth", ChristmasGiftBillboardReward.SKIN_ID);
     }
 
     @Test
