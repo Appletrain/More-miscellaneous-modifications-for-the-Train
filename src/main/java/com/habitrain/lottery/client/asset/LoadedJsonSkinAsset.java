@@ -60,6 +60,7 @@ public final class LoadedJsonSkinAsset implements ManagedSkinAsset {
         public final float[] vertices;
         public final int quadCount;
         public final RenderType renderType;
+        private @Nullable RenderType opacityTranslucentRenderType;
 
         public TextureBatch(
                 ResourceLocation gpuTextureId,
@@ -77,10 +78,24 @@ public final class LoadedJsonSkinAsset implements ManagedSkinAsset {
             if (emissive) {
                 this.renderType = RenderType.entityTranslucentEmissive(gpuTextureId);
             } else if (translucent) {
-                this.renderType = RenderType.entityTranslucent(gpuTextureId);
+                this.renderType = com.habitrain.lottery.api.skin.client.asset.SkinRenderTypes
+                        .entityTranslucentNoDepthWrite(gpuTextureId);
             } else {
                 this.renderType = RenderType.entityCutoutNoCull(gpuTextureId);
             }
+        }
+
+        public RenderType renderTypeForOpacity(boolean forceTranslucent) {
+            if (!forceTranslucent || emissive || translucent) {
+                return renderType;
+            }
+            RenderType cached = opacityTranslucentRenderType;
+            if (cached == null) {
+                cached = com.habitrain.lottery.api.skin.client.asset.SkinRenderTypes
+                        .entityTranslucentNoDepthWrite(gpuTextureId);
+                opacityTranslucentRenderType = cached;
+            }
+            return cached;
         }
 
         public long estimatedHeapBytes() {

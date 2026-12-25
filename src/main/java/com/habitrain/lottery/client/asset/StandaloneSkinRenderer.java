@@ -83,6 +83,8 @@ public final class StandaloneSkinRenderer {
             Vector3f normalScratch,
             int light,
             int overlay) {
+        boolean forceTranslucent = buffers instanceof com.habitrain.lottery.api.skin.client.asset.SkinRenderTypes.OpacityAwareBufferSource aware
+                && aware.skinOpacity() < 1.0F;
         for (LoadedJsonSkinAsset.TextureBatch batch : batches) {
             if (batch.quadCount <= 0) {
                 continue;
@@ -105,7 +107,7 @@ public final class StandaloneSkinRenderer {
                 }
             }
 
-            VertexConsumer consumer = buffers.getBuffer(batch.renderType);
+            VertexConsumer consumer = buffers.getBuffer(batch.renderTypeForOpacity(forceTranslucent));
             float[] v = batch.vertices;
             int totalVerts = batch.quadCount * 4;
             for (int i = 0; i < totalVerts; i++) {

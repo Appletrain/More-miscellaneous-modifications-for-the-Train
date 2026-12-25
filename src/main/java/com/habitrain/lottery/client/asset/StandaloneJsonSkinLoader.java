@@ -29,11 +29,14 @@ import java.io.Reader;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Built-in asynchronous loader for standard Blockbench / vanilla JSON skin models.
@@ -99,8 +102,11 @@ public final class StandaloneJsonSkinLoader implements SkinAssetLoader<LoadedJso
             }
         }
 
-        // Accumulate vertices per source texture PNG (textures/<path>.png).
-        Map<ResourceLocation, FloatBufferBuilder> byTexture = new LinkedHashMap<>();
+        // Accumulate vertices per source texture PNG split by per-face alpha classification.
+        Map<ResourceLocation, FloatBufferBuilder> byTextureCutout = new LinkedHashMap<>();
+        Map<ResourceLocation, FloatBufferBuilder> byTextureTranslucent = new LinkedHashMap<>();
+        Set<ResourceLocation> orderedTextures = new LinkedHashSet<>();
+        Set<ResourceLocation> missingTextures = new HashSet<>();
         float[] bounds = {
                 Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY,
                 Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY
@@ -112,58 +118,84 @@ public final class StandaloneJsonSkinLoader implements SkinAssetLoader<LoadedJso
         try {
             if (!baseModel.elements.isEmpty()) {
                 for (ParsedElement elem : baseModel.elements) {
-                    emitElementQuads(elem, baseModel.textures, byTexture, bounds);
+                    emitElementQuads(
+                            elem, baseModel.textures, resources, hints,
+                            decodedTextures, missingTextures,
+                            byTextureCutout, byTextureTranslucent, orderedTextures, bounds);
                 }
             } else if (baseModel.isGenerated2d) {
                 generated2d = true;
                 ResourceLocation layer0 = resolveTextureVar("layer0", baseModel.textures);
                 if (layer0 != null) {
                     ResourceLocation pngId = toPngResource(layer0);
-                    DecodedTexture decoded = decodeTexture(resources, pngId, hints);
+                    DecodedTexture decoded = getOrDecodeTexture(resources, pngId, hints, decodedTextures, missingTextures);
                     if (decoded != null) {
-                        decodedTextures.put(pngId, decoded);
-                        FloatBufferBuilder builder = byTexture.computeIfAbsent(pngId, k -> new FloatBufferBuilder());
+                        Map<ResourceLocation, FloatBufferBuilder> targetMap =
+                                decoded.translucent ? byTextureTranslucent : byTextureCutout;
+                        FloatBufferBuilder builder = targetMap.computeIfAbsent(pngId, k -> new FloatBufferBuilder());
                         emitGenerated2dItemQuads(decoded, builder, bounds);
+                        orderedTextures.add(pngId);
                     }
                 }
             }
 
-            // Decode all referenced textures (and sibling _e.png emissives).
-            List<PreparedBatch> preparedBatches = new ArrayList<>();
+            // Build batches in strict Cutout -> Translucent (no depth write) -> Emissive order.
+            List<PreparedBatch> preparedCutouts = new ArrayList<>();
+            List<PreparedBatch> preparedTranslucents = new ArrayList<>();
             List<PreparedBatch> preparedEmissives = new ArrayList<>();
 
-            for (Map.Entry<ResourceLocation, FloatBufferBuilder> entry : byTexture.entrySet()) {
-                ResourceLocation pngId = entry.getKey();
-                FloatBufferBuilder builder = entry.getValue();
-                if (builder.quadCount() == 0) {
-                    continue;
-                }
+            for (ResourceLocation pngId : orderedTextures) {
                 DecodedTexture decoded = decodedTextures.get(pngId);
                 if (decoded == null) {
-                    decoded = decodeTexture(resources, pngId, hints);
-                    if (decoded == null) {
-                        continue;
-                    }
-                    decodedTextures.put(pngId, decoded);
+                    continue;
                 }
-                float[] verts = builder.toArray();
-                preparedBatches.add(new PreparedBatch(pngId, decoded, verts, builder.quadCount(), false));
+                FloatBufferBuilder cutoutBuilder = byTextureCutout.get(pngId);
+                FloatBufferBuilder translucentBuilder = byTextureTranslucent.get(pngId);
+                float[] cutoutVerts = (cutoutBuilder != null && cutoutBuilder.quadCount() > 0)
+                        ? cutoutBuilder.toArray() : null;
+                float[] translucentVerts = (translucentBuilder != null && translucentBuilder.quadCount() > 0)
+                        ? translucentBuilder.toArray() : null;
+                if (cutoutVerts == null && translucentVerts == null) {
+                    continue;
+                }
+                if (cutoutVerts != null) {
+                    preparedCutouts.add(new PreparedBatch(
+                            pngId, decoded, cutoutVerts, cutoutBuilder.quadCount(), false, false));
+                }
+                if (translucentVerts != null) {
+                    preparedTranslucents.add(new PreparedBatch(
+                            pngId, decoded, translucentVerts, translucentBuilder.quadCount(), true, false));
+                }
 
                 // Auto-detect sibling <tex>_e.png emissive overlay (covers 66 emissive hats without Continuity).
                 ResourceLocation emissivePng = toEmissivePng(pngId);
                 if (emissivePng != null && resources.getResource(emissivePng).isPresent()) {
-                    DecodedTexture emissiveDecoded = decodedTextures.get(emissivePng);
-                    if (emissiveDecoded == null) {
-                        emissiveDecoded = decodeTexture(resources, emissivePng, hints);
-                        if (emissiveDecoded != null) {
-                            decodedTextures.put(emissivePng, emissiveDecoded);
-                        }
-                    }
+                    DecodedTexture emissiveDecoded = getOrDecodeTexture(
+                            resources, emissivePng, hints, decodedTextures, missingTextures);
                     if (emissiveDecoded != null) {
-                        preparedEmissives.add(new PreparedBatch(emissivePng, emissiveDecoded, verts, builder.quadCount(), true));
+                        float[] emissiveVerts;
+                        int emissiveQuads;
+                        if (cutoutVerts != null && translucentVerts != null) {
+                            emissiveVerts = new float[cutoutVerts.length + translucentVerts.length];
+                            System.arraycopy(cutoutVerts, 0, emissiveVerts, 0, cutoutVerts.length);
+                            System.arraycopy(translucentVerts, 0, emissiveVerts, cutoutVerts.length, translucentVerts.length);
+                            emissiveQuads = cutoutBuilder.quadCount() + translucentBuilder.quadCount();
+                        } else if (cutoutVerts != null) {
+                            emissiveVerts = cutoutVerts;
+                            emissiveQuads = cutoutBuilder.quadCount();
+                        } else {
+                            emissiveVerts = translucentVerts;
+                            emissiveQuads = translucentBuilder.quadCount();
+                        }
+                        preparedEmissives.add(new PreparedBatch(
+                                emissivePng, emissiveDecoded, emissiveVerts, emissiveQuads, true, true));
                     }
                 }
             }
+
+            List<PreparedBatch> preparedBatches = new ArrayList<>(preparedCutouts.size() + preparedTranslucents.size());
+            preparedBatches.addAll(preparedCutouts);
+            preparedBatches.addAll(preparedTranslucents);
 
             if (preparedBatches.isEmpty()) {
                 closeDecoded(decodedTextures.values());
@@ -414,10 +446,95 @@ public final class StandaloneJsonSkinLoader implements SkinAssetLoader<LoadedJso
         return out;
     }
 
+    private enum FaceAlphaKind {
+        EMPTY,
+        CUTOUT,
+        TRANSLUCENT
+    }
+
+    private static @Nullable DecodedTexture getOrDecodeTexture(
+            ResourceManager resources,
+            ResourceLocation pngId,
+            AssetBudgetHints hints,
+            Map<ResourceLocation, DecodedTexture> decodedTextures,
+            Set<ResourceLocation> missingTextures) {
+        DecodedTexture existing = decodedTextures.get(pngId);
+        if (existing != null) {
+            return existing;
+        }
+        if (missingTextures.contains(pngId)) {
+            return null;
+        }
+        DecodedTexture decoded = decodeTexture(resources, pngId, hints);
+        if (decoded == null) {
+            missingTextures.add(pngId);
+            return null;
+        }
+        decodedTextures.put(pngId, decoded);
+        return decoded;
+    }
+
+    private static FaceAlphaKind classifyFaceAlpha(DecodedTexture decoded, ParsedFace face) {
+        NativeImage img = decoded.image;
+        if (img == null) {
+            return decoded.translucent ? FaceAlphaKind.TRANSLUCENT : FaceAlphaKind.CUTOUT;
+        }
+        int w = decoded.width;
+        int fh = decoded.frameHeight;
+        int totalH = img.getHeight();
+        if (w <= 0 || fh <= 0 || totalH <= 0) {
+            return decoded.translucent ? FaceAlphaKind.TRANSLUCENT : FaceAlphaKind.CUTOUT;
+        }
+        float minU = Math.min(face.u1, face.u2) / 16.0F;
+        float maxU = Math.max(face.u1, face.u2) / 16.0F;
+        float minV = Math.min(face.v1, face.v2) / 16.0F;
+        float maxV = Math.max(face.v1, face.v2) / 16.0F;
+        // Out-of-range tiled UVs fall back to whole-texture translucency so faces are never dropped.
+        if (minU < -1.0E-4F || maxU > 1.0001F || minV < -1.0E-4F || maxV > 1.0001F) {
+            return decoded.translucent ? FaceAlphaKind.TRANSLUCENT : FaceAlphaKind.CUTOUT;
+        }
+        int x0 = Math.max(0, Math.min(w - 1, (int) Math.floor(minU * w)));
+        int x1 = Math.max(x0, Math.min(w - 1, (int) Math.ceil(maxU * w) - 1));
+        int y0 = Math.max(0, Math.min(fh - 1, (int) Math.floor(minV * fh)));
+        int y1 = Math.max(y0, Math.min(fh - 1, (int) Math.ceil(maxV * fh) - 1));
+        int frames = Math.max(1, totalH / fh);
+        boolean hasVisible = false;
+        boolean hasPartial = false;
+        for (int frame = 0; frame < frames; frame++) {
+            int frameBaseY = frame * fh;
+            if (frameBaseY + y1 >= totalH) {
+                break;
+            }
+            for (int y = y0; y <= y1; y++) {
+                int sy = frameBaseY + y;
+                for (int x = x0; x <= x1; x++) {
+                    int a = (img.getPixelRGBA(x, sy) >>> 24) & 0xFF;
+                    if (a > 0) {
+                        hasVisible = true;
+                        if (a >= com.habitrain.lottery.api.skin.client.asset.SkinRenderTypes.VISIBLE_ALPHA_THRESHOLD
+                                && a < 255) {
+                            hasPartial = true;
+                        }
+                    }
+                }
+            }
+        }
+        if (!hasVisible) {
+            return FaceAlphaKind.EMPTY;
+        }
+        return hasPartial ? FaceAlphaKind.TRANSLUCENT : FaceAlphaKind.CUTOUT;
+    }
+
     private static void emitElementQuads(
             ParsedElement elem,
             Map<String, String> textures,
-            Map<ResourceLocation, FloatBufferBuilder> byTexture,
+            ResourceManager resources,
+            AssetBudgetHints hints,
+            Map<ResourceLocation, DecodedTexture> decodedTextures,
+            Set<ResourceLocation> missingTextures,
+            Map<ResourceLocation, FloatBufferBuilder> byTextureCutout,
+            Map<ResourceLocation, FloatBufferBuilder> byTextureTranslucent,
+            Set<ResourceLocation> orderedTextures,
             float[] bounds) {
         RotationMatrix rotMat = RotationMatrix.of(elem.rotation);
         float rescaleFactor = 1.0F;
@@ -434,7 +551,18 @@ public final class StandaloneJsonSkinLoader implements SkinAssetLoader<LoadedJso
                 continue;
             }
             ResourceLocation pngId = toPngResource(texLoc);
-            FloatBufferBuilder out = byTexture.computeIfAbsent(pngId, k -> new FloatBufferBuilder());
+            DecodedTexture decoded = getOrDecodeTexture(resources, pngId, hints, decodedTextures, missingTextures);
+            if (decoded == null) {
+                continue;
+            }
+            FaceAlphaKind alphaKind = classifyFaceAlpha(decoded, face);
+            if (alphaKind == FaceAlphaKind.EMPTY) {
+                continue;
+            }
+            Map<ResourceLocation, FloatBufferBuilder> targetMap =
+                    alphaKind == FaceAlphaKind.TRANSLUCENT ? byTextureTranslucent : byTextureCutout;
+            FloatBufferBuilder out = targetMap.computeIfAbsent(pngId, k -> new FloatBufferBuilder());
+            orderedTextures.add(pngId);
 
             float[][] corners = buildFaceCorners(face.faceIdx, elem.from, elem.to);
             for (int i = 0; i < 4; i++) {
@@ -616,17 +744,7 @@ public final class StandaloneJsonSkinLoader implements SkinAssetLoader<LoadedJso
     }
 
     private static boolean scanHasPartialAlpha(NativeImage image) {
-        int w = image.getWidth();
-        int h = image.getHeight();
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                int a = (image.getPixelRGBA(x, y) >>> 24) & 0xFF;
-                if (a > 0 && a < 255) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return com.habitrain.lottery.api.skin.client.asset.SkinRenderTypes.hasVisiblePartialAlpha(image);
     }
 
     private static @Nullable LoadedJsonSkinAsset.AnimatedTexMeta parseAnimationMeta(
@@ -955,6 +1073,7 @@ public final class StandaloneJsonSkinLoader implements SkinAssetLoader<LoadedJso
             DecodedTexture decoded,
             float[] vertices,
             int quadCount,
+            boolean translucent,
             boolean emissive) { }
 
     private static final class FloatBufferBuilder {
@@ -1144,7 +1263,7 @@ public final class StandaloneJsonSkinLoader implements SkinAssetLoader<LoadedJso
                 }
                 list.add(new LoadedJsonSkinAsset.TextureBatch(
                         gpuId,
-                        b.decoded.translucent,
+                        b.translucent,
                         b.emissive,
                         b.decoded.animMeta,
                         b.vertices,
