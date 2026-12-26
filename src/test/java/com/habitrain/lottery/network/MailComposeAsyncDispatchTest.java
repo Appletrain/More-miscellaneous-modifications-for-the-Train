@@ -195,6 +195,14 @@ class MailComposeAsyncDispatchTest {
         assertEquals("维护补偿", m1.mails().get(0).title);
         assertEquals(1, m2.mails().size());
 
+        // Wait for MailDispatchExecutor's finally block to clear IN_FLIGHT after callbackLatch fires
+        long idleDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (MailDispatchExecutor.isBusy() && System.nanoTime() < idleDeadline) {
+            Thread.sleep(1L);
+        }
+        assertFalse(MailDispatchExecutor.isBusy(),
+                "MailDispatchExecutor should release single-flight guard once the first batch completes");
+
         // Verify single-flight guard rejects overlapping bulk-mail storms
         CountDownLatch holdWorker = new CountDownLatch(1);
         CountDownLatch workerStarted = new CountDownLatch(1);
