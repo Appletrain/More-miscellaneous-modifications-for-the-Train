@@ -142,7 +142,7 @@ public final class DailyTaskConfigService {
     /** Enabled definitions on this player's board today, in configured order. */
     public static List<DailyTaskDefinition> activeFor(ServerPlayer player) {
         if (player == null) return List.of();
-        return config.activeFor(player.getUUID(), LoginRewardService.todayEpochDayUtc(), id -> touched(player, id));
+        return config.activeFor(player.getUUID(), DailyTaskTracker.effectiveDay(player.getUUID()), id -> touched(player, id));
     }
 
     /** True when the task is on this player's board by today's per-player draw (not pinned for everyone). */

@@ -7,6 +7,7 @@ import com.habitrain.lottery.api.skin.HabiSkinApi;
 import com.habitrain.lottery.backpack.LocalBackpackStore;
 import com.habitrain.lottery.card.ServerMatchGate;
 import com.habitrain.lottery.crate.CrateCatalog;
+import com.habitrain.lottery.daily.config.DailyRewardService;
 import com.habitrain.lottery.storage.AtomicJsonFiles;
 import com.habitrain.lottery.storage.PlayerLotteryStore;
 import com.habitrain.lottery.storage.WorldLotteryPaths;
@@ -103,6 +104,7 @@ public final class RewardDelivery {
     public static void cleanupCompleted(UUID uuid, String key) {
         Path file = path(uuid, key);
         if (file != null) {
+            if (key.startsWith(DailyRewardService.GRANT_PREFIX) && !DailyRewardService.canRetire(uuid, key)) return;
             deletePlanFiles(file);
             if (!Files.exists(file) && !Files.exists(AtomicJsonFiles.bakPath(file))) {
                 retirePendingPlayerReceipt(uuid, key);
@@ -334,7 +336,12 @@ public final class RewardDelivery {
             var loaded = AtomicJsonFiles.readJson(file, Plan.class, GSON);
             if (loaded.corrupt()) return false;
             Plan plan;
+            boolean daily = key.startsWith(DailyRewardService.GRANT_PREFIX);
             if (loaded.isMissing()) {
+                // Legacy versions retired a completed plan before saving the grant key.
+                // Look for both possible routes BEFORE evaluating today's routing policy.
+                // An existing (possibly partial) plan always follows the resume path below.
+                if (daily && hasAnyReceipt(uuid, key)) return true;
                 plan = create == null ? null : create.get();
                 if (plan == null) {
                     return hasAnyReceipt(uuid, key);
@@ -351,11 +358,14 @@ public final class RewardDelivery {
             if (!isShopPlanAuthorized(uuid, key)) return false;
             if (plan.complete) {
                 if (!key.startsWith("mail:")) {
-                        cleanupCompleted(uuid, plan.key);
+                    cleanupCompleted(uuid, plan.key);
                     retirePaidShopToken(uuid, key);
                 }
                 return true;
             }
+            // A lobby claim interrupted before its last store committed cannot switch to
+            // mail or release cards during a match. Leave it for lobby recovery.
+            if (daily && planHasCards(plan) && ServerMatchGate.hasActiveMatch(HabiLotteryMod.getServer())) return false;
             if (!validatePreconditions(uuid, plan, true)) return false;
             if (plan.letter != null) {
                 if (!MailService.sendOnce(uuid, "delivery:" + key, plan.letter)) return false;
@@ -436,6 +446,8 @@ public final class RewardDelivery {
         }
         PlayerLotteryStore playerStore = PlayerLotteryStore.get();
         var playerData = playerStore.getOrLoad(uuid);
+        boolean daily = key.startsWith(DailyRewardService.GRANT_PREFIX);
+        if (daily && playerStore.isLoadFailed(uuid)) throw new IllegalStateException("Unreadable daily account");
         if (!playerStore.isLoadFailed(uuid)
                 && playerData.rewardReceipts != null
                 && (playerData.rewardReceipts.contains(key)
@@ -443,11 +455,13 @@ public final class RewardDelivery {
             return true;
         }
         var backpack = LocalBackpackStore.loadResult(uuid);
+        if (daily && backpack.corrupt()) throw new IllegalStateException("Unreadable daily backpack");
         if (backpack.ok() && backpack.rewardReceipts().contains(key)) {
             return true;
         }
         String deliveryMailId = id("delivery:" + key);
         var mailbox = LocalMailboxStore.loadWithStatus(uuid);
+        if (daily && mailbox.corrupt()) throw new IllegalStateException("Unreadable daily mailbox");
         if (mailbox.ok() && mailbox.mails() != null) {
             for (var mail : mailbox.mails()) {
                 if (mail != null && deliveryMailId.equals(mail.id)) {

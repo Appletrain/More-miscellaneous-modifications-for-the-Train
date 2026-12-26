@@ -1,6 +1,10 @@
 package com.habitrain.lottery.daily.config;
 
 import org.junit.jupiter.api.Test;
+import com.habitrain.lottery.time.LotteryDayClock;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 
 import java.util.List;
 import java.util.UUID;
@@ -218,6 +222,26 @@ class DailyTaskConfigTest {
         assertEquals(1, DailyTaskTracker.progressDelta(player, single, kill, 1));
         assertEquals(1, DailyTaskTracker.progressDelta(player, single, kill, 2));
         assertEquals(0, DailyTaskTracker.progressDelta(player, single, kill, 3), "capped at target");
+    }
+
+    @Test
+    void survivalSecondsStayWithinTheBusinessDayEvenWhenTheRoundSpansMidnight() {
+        try {
+            for (boolean single : List.of(false, true)) {
+                UUID player = UUID.randomUUID();
+                var task = task("survival", DailyTaskType.SURVIVE_TIME, 2);
+                task.singleMatch = single;
+                var second = DailyTaskEvent.inMatch(DailyTaskType.SURVIVE_TIME, 1, null, null, null);
+                LotteryDayClock.setTestClock(Clock.fixed(Instant.parse("2026-06-15T23:59:01Z"), ZoneOffset.UTC));
+                for (int i = 0; i < 59; i++) assertEquals(0, DailyTaskTracker.progressDelta(player, task, second, 0));
+                LotteryDayClock.setTestClock(Clock.fixed(Instant.parse("2026-06-16T00:00:00Z"), ZoneOffset.UTC));
+                for (int i = 0; i < 59; i++) assertEquals(0, DailyTaskTracker.progressDelta(player, task, second, 0));
+                assertEquals(1, DailyTaskTracker.progressDelta(player, task, second, 0));
+            }
+        } finally {
+            LotteryDayClock.resetAll();
+            DailyTaskTracker.reset();
+        }
     }
 
     @Test

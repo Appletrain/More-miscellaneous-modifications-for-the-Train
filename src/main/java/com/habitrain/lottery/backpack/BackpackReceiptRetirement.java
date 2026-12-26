@@ -25,7 +25,7 @@ import java.util.UUID;
  */
 final class BackpackReceiptRetirement {
     private static final int COMPACT_AT = 64;
-    private static final String DAILY_PREFIX = "habitrain_lottery:daily_task:";
+    private static final String DAILY_PREFIX = com.habitrain.lottery.daily.config.DailyRewardService.GRANT_PREFIX;
     private final UUID player;
     private final Map<Path, List<JsonObject>> sources = new HashMap<>();
 

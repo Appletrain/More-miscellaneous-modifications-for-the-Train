@@ -3,6 +3,8 @@ package com.habitrain.lottery.api.daily;
 import static com.habitrain.lottery.api.daily.HabiDailyTaskApi.*;
 
 import com.habitrain.lottery.api.player.ApiGuards;
+import com.habitrain.lottery.daily.config.DailyRewardService;
+import com.habitrain.lottery.mail.RewardDelivery;
 import com.habitrain.lottery.network.LotteryNetwork;
 import com.habitrain.lottery.storage.PlayerLotteryData;
 import com.habitrain.lottery.storage.PlayerLotteryStore;
@@ -179,6 +181,15 @@ public final class HabiDailyTaskApiService implements HabiDailyTaskApi.Backend {
                     value.dailyTaskClaims.add(key);
                 });
                 if (store.flush(player.getUUID())) {
+                    // Only configured tasks use the built-in delivery journal. A cleanup
+                    // failure cannot turn an already committed claim into a failed one.
+                    if (configured.containsKey(id)) {
+                        try {
+                            RewardDelivery.cleanupCompleted(player.getUUID(), DailyRewardService.grantKey(id.getPath(), day));
+                        } catch (RuntimeException error) {
+                            com.habitrain.lottery.HabiLotteryMod.LOGGER.warn("Deferring daily cleanup: {}", id, error);
+                        }
+                    }
                     for (ClaimListener listener : CLAIM_LISTENERS) {
                         try {
                             listener.claimed(player, id);

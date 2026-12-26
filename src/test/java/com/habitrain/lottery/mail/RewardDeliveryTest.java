@@ -1,7 +1,11 @@
 package com.habitrain.lottery.mail;
 
 import com.habitrain.lottery.backpack.LocalBackpackStore;
+import com.habitrain.lottery.card.ServerMatchGate;
+import com.habitrain.lottery.daily.config.DailyRewardService;
 import com.habitrain.lottery.storage.AtomicJsonFiles;
+import com.habitrain.lottery.storage.GrantKeys;
+import com.habitrain.lottery.time.LotteryDayClock;
 import com.habitrain.lottery.storage.MetaFeaturePaths;
 import com.habitrain.lottery.storage.PlayerLotteryStore;
 import com.habitrain.lottery.storage.WorldLotteryPaths;
@@ -30,6 +34,8 @@ class RewardDeliveryTest {
     @AfterEach void cleanup() {
         PlayerLotteryStore.get().reset();
         WorldLotteryPaths.clear();
+        ServerMatchGate.clearTestOverride();
+        LotteryDayClock.resetAll();
     }
 
     @Test void playerCommitSurvivesBackpackFailureAndRestartWithoutSecondAppleGrant() throws Exception {
@@ -130,13 +136,84 @@ class RewardDeliveryTest {
         assertTrue(LocalMailboxStore.load(player).getFirst().claimed);
     }
 
+    @Test void dailyCardRouteSurvivesGrantKeyWriteFailureAndStartupInBothDirections() throws Exception {
+        var store = PlayerLotteryStore.get();
+        long day = LotteryDayClock.todayEpochDay();
+        String task = "habitrain_lottery:finish_tasks";
+        String grant = DailyRewardService.grantKey("finish_tasks", day);
+        for (boolean firstMail : List.of(false, true)) {
+            for (boolean retryMail : List.of(false, true)) {
+                UUID id = UUID.randomUUID();
+                assertTrue(store.applyToPlayerWithRollback(id, d -> {
+                    d.dailyTaskEpochDay = day;
+                    d.dailyTaskPending.add(task);
+                }));
+                ServerMatchGate.setTestOverride(firstMail);
+                assertTrue(RewardDelivery.deliver(id, grant, () -> dailyCard(firstMail)));
+                Path blocker = blockBackup(WorldLotteryPaths.playerFile(id));
+                assertFalse(store.applyToPlayerWithRollback(id, d -> GrantKeys.tryConsume(d, grant)));
+                unblock(blocker);
+                store.reset();
+                ServerMatchGate.setTestOverride(retryMail);
+                RewardDelivery.sweepCompletedOnStartup();
+                RewardDelivery.recoverPending(id, retryMail);
+                assertTrue(Files.isRegularFile(RewardDelivery.path(id, grant)));
+                assertTrue(RewardDelivery.deliver(id, grant, () -> dailyCard(retryMail)));
+                assertTrue(store.applyToPlayerWithRollback(id, d -> GrantKeys.tryConsume(d, grant)));
+                RewardDelivery.cleanupCompleted(id, grant);
+                assertTrue(Files.isRegularFile(RewardDelivery.path(id, grant)), "board is not yet committed");
+                assertTrue(store.applyToPlayerWithRollback(id, d -> {
+                    d.dailyTaskPending.remove(task);
+                    d.dailyTaskClaims.add(task);
+                }));
+                RewardDelivery.cleanupCompleted(id, grant);
+                assertFalse(Files.exists(RewardDelivery.path(id, grant)));
+
+                // Old builds removed the complete plan even before the grant key had been saved.
+                // A retry without a plan must consult both delivery channels.
+                assertTrue(RewardDelivery.deliver(id, grant, () -> dailyCard(!firstMail)));
+                ServerMatchGate.setTestOverride(false);
+                var letters = LocalMailboxStore.load(id);
+                assertEquals(firstMail ? 1 : 0, letters.size());
+                for (var letter : letters) {
+                    assertTrue(RewardDelivery.deliver(id, "mail:" + letter.id,
+                            () -> plan(MailCommandsCodec.decodeStrict(letter.commands))));
+                }
+                assertEquals(1, LocalBackpackStore.selfSelectCards(id));
+            }
+        }
+    }
+
+    @Test void dailyPartialDirectPlanWaitsForLobbyAndResumesOnlyUnfinishedStore() throws Exception {
+        String grant = DailyRewardService.grantKey("mixed", LotteryDayClock.todayEpochDay());
+        assertTrue(LocalBackpackStore.setSelfSelectCards(player, 1));
+        Path blocker = blockBackup(MetaFeaturePaths.backpackPlayer(player));
+        var rewards = List.of(MailReward.greenApples(10), MailReward.selfSelectCard(1));
+        ServerMatchGate.setTestOverride(false);
+        assertFalse(RewardDelivery.deliver(player, grant, () -> plan(rewards)));
+        unblock(blocker);
+        ServerMatchGate.setTestOverride(true);
+        assertFalse(RewardDelivery.deliver(player, grant, () -> dailyCard(true)));
+        assertEquals(1, LocalBackpackStore.selfSelectCards(player));
+        assertTrue(LocalMailboxStore.load(player).isEmpty());
+        ServerMatchGate.setTestOverride(false);
+        RewardDelivery.recoverPending(player, false);
+        assertEquals(10, PlayerLotteryStore.get().getGreenApples(player));
+        assertEquals(2, LocalBackpackStore.selfSelectCards(player));
+    }
+
+    private static RewardDelivery.Plan dailyCard(boolean mail) {
+        var rewards = List.of(MailReward.selfSelectCard(1));
+        return new RewardDelivery.Plan(rewards, mail ? new MailDraft("system", "task", "", 0, rewards) : null);
+    }
+
     @Test void sweepCompletedOnStartupCleansLegacyCompletedPlansAndEmptyDirsWithoutRunningPending() throws Exception {
         UUID offlineDone = UUID.randomUUID();
         UUID offlineEmpty = UUID.randomUUID();
         UUID offlinePending = UUID.randomUUID();
 
         // 1. Legacy completed daily-task receipt (.json + .bak)
-        String doneKey = "habitrain_lottery:daily_task:daily_login:20765";
+        String doneKey = DailyRewardService.grantKey("daily_login", LotteryDayClock.todayEpochDay() - 1);
         RewardDelivery.Plan donePlan = plan(List.of(MailReward.greenApples(160)));
         donePlan.key = doneKey;
         donePlan.complete = true;

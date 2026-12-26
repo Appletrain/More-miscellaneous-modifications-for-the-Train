@@ -1,6 +1,8 @@
 package com.habitrain.lottery.daily.config;
 
 import com.habitrain.lottery.HabiLotteryMod;
+import com.habitrain.lottery.storage.PlayerLotteryStore;
+import com.habitrain.lottery.time.LotteryDayClock;
 import com.habitrain.lottery.api.daily.HabiDailyTaskApi;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.replay.ReplayTimelineEvent;
@@ -49,10 +51,12 @@ public final class DailyTaskTracker {
     private static boolean registered;
     private static int tickCounter;
 
+    private record DayCounters(long day, Map<String, Integer> counts) {}
+
     /** Per-match counters of single-match tasks: player -> task id -> units this match. */
-    private static final Map<UUID, Map<String, Integer>> MATCH_PROGRESS = new HashMap<>();
+    private static final Map<UUID, DayCounters> MATCH_PROGRESS = new HashMap<>();
     /** Sub-minute survival seconds for cumulative survival tasks: player -> task id -> seconds. */
-    private static final Map<UUID, Map<String, Integer>> SURVIVAL_BUFFER = new HashMap<>();
+    private static final Map<UUID, DayCounters> SURVIVAL_BUFFER = new HashMap<>();
     /** Players eliminated in the current match (revival removes them again). */
     private static final Set<UUID> ELIMINATED = new HashSet<>();
     /** Final roles captured at game end, settled on the next tick once wins are known. */
@@ -111,7 +115,7 @@ public final class DailyTaskTracker {
     }
 
     public static void prepareCrateProgress(ServerPlayer player, com.habitrain.lottery.crate.CrateService.PendingOpen pending) {
-        pending.taskEpochDay = com.habitrain.lottery.grant.LoginRewardService.todayEpochDayUtc();
+        pending.taskEpochDay = effectiveDay(player.getUUID());
         var event = DailyTaskEvent.simple(DailyTaskType.OPEN_CRATE, 1, pending.crateId);
         for (var task : DailyTaskConfigService.activeFor(player)) {
             var id = DailyTaskConfigService.boardId(task.id);
@@ -123,7 +127,7 @@ public final class DailyTaskTracker {
     /** Runs inside the same player-file mutation as the crate debit and receipt. */
     public static void commitCrateProgress(com.habitrain.lottery.storage.PlayerLotteryData data,
                                           com.habitrain.lottery.crate.CrateService.PendingOpen pending) {
-        long today = com.habitrain.lottery.grant.LoginRewardService.todayEpochDayUtc();
+        long today = LotteryDayClock.monotonicEpochDay(data.dailyTaskEpochDay);
         if (pending.taskEpochDay != today || pending.dailyTaskTargets == null || pending.dailyTaskTargets.isEmpty()) return;
         if (data.dailyTaskEpochDay != today) {
             data.dailyTaskEpochDay = today;
@@ -358,17 +362,31 @@ public final class DailyTaskTracker {
     static int progressDelta(UUID player, DailyTaskDefinition task, DailyTaskEvent event, int progress) {
         boolean survival = task.taskType() == DailyTaskType.SURVIVE_TIME;
         if (task.singleMatch) {
-            int inMatch = MATCH_PROGRESS.computeIfAbsent(player, k -> new HashMap<>())
+            int inMatch = countersForToday(MATCH_PROGRESS, player)
                     .merge(task.id, event.amount(), Integer::sum);
             int units = survival ? inMatch / 60 : inMatch;
             return Math.max(0, Math.min(task.target, units) - progress);
         }
         if (!survival) return event.amount();
-        Map<String, Integer> buffer = SURVIVAL_BUFFER.computeIfAbsent(player, k -> new HashMap<>());
+        Map<String, Integer> buffer = countersForToday(SURVIVAL_BUFFER, player);
         int seconds = buffer.merge(task.id, event.amount(), Integer::sum);
         int minutes = seconds / 60;
         buffer.put(task.id, seconds - minutes * 60);
         return minutes;
+    }
+
+    static long effectiveDay(UUID player) {
+        return LotteryDayClock.monotonicEpochDay(PlayerLotteryStore.get().getOrLoad(player).dailyTaskEpochDay);
+    }
+
+    private static Map<String, Integer> countersForToday(Map<UUID, DayCounters> cache, UUID player) {
+        long day = effectiveDay(player);
+        DayCounters counters = cache.get(player);
+        if (counters == null || counters.day() != day) {
+            counters = new DayCounters(day, new HashMap<>());
+            cache.put(player, counters);
+        }
+        return counters.counts();
     }
 
     // ------------------------------------------------------------------ helpers

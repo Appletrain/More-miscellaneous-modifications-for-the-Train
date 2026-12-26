@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Configured daily rewards use a stable player/task/day delivery intent and per-store receipts.
@@ -18,10 +19,31 @@ import java.util.List;
  * A failed stage retains the intent and does not consume the daily claim.
  */
 public final class DailyRewardService {
+    public static final String GRANT_PREFIX = "habitrain_lottery:daily_task:";
+
     private DailyRewardService() { }
 
     public static String grantKey(String taskId, long epochDay) {
-        return "habitrain_lottery:daily_task:" + taskId + ":" + epochDay;
+        return GRANT_PREFIX + taskId + ":" + epochDay;
+    }
+
+    /** Keep a completed delivery pinned across retries, including startup cleanup, until the
+     * final board write succeeds or this task can no longer be claimed. */
+    public static boolean canRetire(UUID uuid, String key) {
+        int split = key.lastIndexOf(':');
+        if (split <= GRANT_PREFIX.length()) return false;
+        long day;
+        try {
+            day = Long.parseLong(key.substring(split + 1));
+        } catch (NumberFormatException invalid) {
+            return false;
+        }
+        var store = PlayerLotteryStore.get();
+        var data = store.getOrLoad(uuid);
+        if (store.isLoadFailed(uuid) || store.isFlushDeferred()) return false;
+        String task = "habitrain_lottery:" + key.substring(GRANT_PREFIX.length(), split);
+        return com.habitrain.lottery.time.LotteryDayClock.monotonicEpochDay(data.dailyTaskEpochDay) > day
+                || data.dailyTaskEpochDay == day && data.dailyTaskClaims != null && data.dailyTaskClaims.contains(task);
     }
 
     /** @return true once the reward has been durably delivered (or had already been delivered). */

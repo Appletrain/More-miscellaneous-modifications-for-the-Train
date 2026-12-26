@@ -157,6 +157,24 @@ class CrateRecoveryTest {
         assertEquals(0, LocalBackpackStore.selfSelectCards(uuid));
     }
 
+    @Test void westwardResetZoneChangeDoesNotRewindTheBoardDuringCrateDelivery() {
+        var data = PlayerLotteryStore.get().getOrLoad(uuid);
+        long settled = LotteryDayClock.todayEpochDay() + 1;
+        data.dailyTaskEpochDay = settled;
+        data.dailyTaskClaims.add("claimed");
+        data.dailyTaskPending.add("pending");
+        data.dailyTaskProgress.put("other", 3);
+        DailyTaskTracker.commitCrateProgress(data, pending);
+        assertEquals(settled, data.dailyTaskEpochDay);
+        assertFalse(data.dailyTaskProgress.containsKey("habitrain_lottery:open_test"), "prior day remains expired");
+        pending.taskEpochDay = settled;
+        DailyTaskTracker.commitCrateProgress(data, pending);
+        assertEquals(1, data.dailyTaskProgress.get("habitrain_lottery:open_test"));
+        assertEquals(3, data.dailyTaskProgress.get("other"));
+        assertTrue(data.dailyTaskClaims.contains("claimed"));
+        assertTrue(data.dailyTaskPending.contains("pending"));
+    }
+
     @Test void oldDayPendingDoesNotAdvanceTodaysTask() {
         pending.taskEpochDay--;
         var data = PlayerLotteryStore.get().getOrLoad(uuid);
