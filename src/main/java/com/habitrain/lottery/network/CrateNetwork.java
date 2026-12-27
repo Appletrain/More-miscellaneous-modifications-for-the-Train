@@ -326,7 +326,8 @@ public final class CrateNetwork {
             if (!canManage(player)) {
                 sendIfSupported(player, new ConfigS2C("{}", "crates.no_permission"));
             } else {
-                sendIfSupported(player, new ConfigS2C(CrateService.configJson(), ""));
+                String json = CrateService.configJson();
+                sendIfSupported(player, new ConfigS2C(json, "{}".equals(json) ? "crates.not_ready" : ""));
             }
         }));
         ServerPlayNetworking.registerGlobalReceiver(ConfigSaveC2S.TYPE, (payload, ctx) -> ctx.server().execute(() -> {
@@ -392,7 +393,7 @@ public final class CrateNetwork {
             if (online == null || online.hasDisconnected()) continue;
             sendIfSupported(online, new CatalogS2C(latestCatalog));
             if (canManage(online)) {
-                sendIfSupported(online, new ConfigS2C(latestConfig, ""));
+                sendIfSupported(online, new ConfigS2C(latestConfig, "{}".equals(latestConfig) ? "crates.not_ready" : ""));
             }
         }
     }

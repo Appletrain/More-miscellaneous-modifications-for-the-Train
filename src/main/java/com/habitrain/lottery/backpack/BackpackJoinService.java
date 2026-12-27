@@ -48,7 +48,7 @@ public final class BackpackJoinService {
         UUID uuid = player.getUUID();
         boolean ok;
         try {
-            ok = applyOnce(player, retry);
+            ok = applyOnce(player, retry) && LimitBreakCardService.recover(uuid);
         } catch (Exception e) {
             HabiLotteryMod.LOGGER.error("applyLocalBackpack failed for {}", uuid, e);
             ok = false;

@@ -69,6 +69,8 @@ public final class PlayerLotteryData {
     public int factionCardUsesToday;
     /** Extra faction-card uses redeemed from limit break cards on the current UTC day. */
     public int factionCardBonusUsesToday;
+    /** Intent for a backpack debit. The matching receipt and card count share one atomic write. */
+    public String pendingLimitBreak;
     public long lastSelfSelectUseEpochDay = -1L;
     public int selfSelectUsesToday;
     /**
@@ -134,6 +136,7 @@ public final class PlayerLotteryData {
         c.lastFactionCardUseEpochDay = lastFactionCardUseEpochDay;
         c.factionCardUsesToday = factionCardUsesToday;
         c.factionCardBonusUsesToday = factionCardBonusUsesToday;
+        c.pendingLimitBreak = pendingLimitBreak;
         c.lastSelfSelectUseEpochDay = lastSelfSelectUseEpochDay;
         c.selfSelectUsesToday = selfSelectUsesToday;
         c.lastFactionCardGrantEpochDay = lastFactionCardGrantEpochDay;

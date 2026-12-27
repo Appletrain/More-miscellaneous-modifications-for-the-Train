@@ -468,6 +468,7 @@ public final class CrateService {
     }
 
     public static synchronized String configJson() {
+        if (!ready) return "{}";
         normalizeState();
         State editable = copyState(state);
         editable.pendingOpens.clear();
@@ -519,6 +520,10 @@ public final class CrateService {
     }
 
     public static synchronized boolean applyConfigJson(String json) {
+        if (!ready) {
+            configError = "crates.not_ready";
+            return false;
+        }
         configError = "crates.config_failed";
         State previous = copyState(state);
         try {
@@ -739,7 +744,15 @@ public final class CrateService {
     public static synchronized OpenResult beginAnimation(
             ServerPlayer player, String crateId, String keyId, String openId) {
         if (player == null) return fail(crateId, keyId, "crates.not_ready");
-        return beginAnimationForAccount(player.getUUID(), player, crateId, keyId, openId);
+        return prepareForDisclosure(player.getUUID(), player, crateId, keyId, openId);
+    }
+
+    /** Only a committed receipt may leave the server. A lost reply can be retrieved by open ID. */
+    static synchronized OpenResult prepareForDisclosure(
+            UUID uuid, ServerPlayer player, String crateId, String keyId, String openId) {
+        OpenResult reserved = beginAnimationForAccount(uuid, player, crateId, keyId, openId);
+        if (!reserved.success()) return reserved;
+        return resolveAnimationForAccount(uuid, player, openId, true);
     }
 
     static synchronized OpenResult beginAnimationForAccount(

@@ -90,6 +90,28 @@ class CrateAnimationRecoveryTest {
                 CrateOutputQuota.limit(state.crates.get("woodland"), SkinQuality.WHITE));
     }
 
+    @Test void previewIsCommittedBeforeDisclosureAndCannotBeRerolled() throws Exception {
+        var result = CrateService.prepareForDisclosure(uuid, null, "woodland", key, openId);
+        assertTrue(result.success());
+        CrateService.cancelAnimations(uuid);
+        assertTrue(resolve(false).success());
+        CrateService.onServerStopping();
+        PlayerLotteryStore.get().reset();
+        CrateService.onServerStarted();
+        assertTrue(resolve(true).success());
+        balances(0);
+        assertEquals(1, account().ownedSkinCounts.get("knife/animation_skin"));
+        assertEquals(1, quota().produced());
+    }
+
+    @Test void unavailableConfigCannotBeOverwritten() {
+        String valid = CrateService.configJson();
+        CrateService.onServerStopping();
+        assertEquals("{}", CrateService.configJson());
+        assertFalse(CrateService.applyConfigJson(valid));
+        assertEquals("crates.not_ready", CrateService.configError());
+    }
+
     @Test void earlyInterruptionRefundsOnceAndCannotReplayCancelledRequest() throws Exception {
         assertTrue(begin().success());
         balances(0);

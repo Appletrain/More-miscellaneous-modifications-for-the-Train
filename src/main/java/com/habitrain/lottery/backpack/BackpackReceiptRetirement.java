@@ -41,6 +41,10 @@ final class BackpackReceiptRetirement {
 
     private boolean canRetire(String receipt) {
         try {
+            if (receipt.startsWith("limit-break:")) {
+                return account().stream().noneMatch(data -> data.has("pendingLimitBreak")
+                        && receipt.equals(data.get("pendingLimitBreak").getAsString()));
+            }
             if (receipt.startsWith("card-debit:") || receipt.startsWith("card-refund:")) {
                 String activation = receipt.substring(receipt.indexOf(':') + 1);
                 UUID.fromString(activation);

@@ -62,7 +62,7 @@ public final class LotteryPlayerSync implements PlayerSyncProvider {
             var obj = bundle.getAsJsonObject("account");
             var a = GSON.fromJson(obj, PlayerLotteryData.class);
             if (a.version != 2 || !obj.has("greenApples") || a.greenApples < 0 || obj.has("coinNum") || obj.has("lootChance")
-                    || !a.pendingCardUses.isEmpty() || !a.pendingCrateDebits.isEmpty()
+                    || a.pendingLimitBreak != null || !a.pendingCardUses.isEmpty() || !a.pendingCrateDebits.isEmpty()
                     || !a.pendingRewardReceipts.isEmpty() || !a.dailyTaskPending.isEmpty())
                 throw new IOException("Invalid or unsettled account");
         }
