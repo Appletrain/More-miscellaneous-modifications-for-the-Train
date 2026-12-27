@@ -47,20 +47,10 @@ public final class BackSkinNetwork {
         EntityTrackingEvents.START_TRACKING.register((entity, observer) -> {
             if (entity instanceof ServerPlayer owner && !owner.hasDisconnected()
                     && !FakePlayerGuards.isFakePlayer(owner)
-                    && !FakePlayerGuards.isFakePlayer(observer)) {
-                send(observer, appearance(owner));
+                    && !FakePlayerGuards.isFakePlayer(observer) && canReceive(observer)) {
+                ServerPlayNetworking.send(observer, appearance(owner));
             }
         });
-        // Defer until the normal JOIN handlers have loaded the authoritative world account.
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> server.execute(() -> {
-            ServerPlayer joined = handler.player;
-            if (joined != null && !joined.hasDisconnected()
-                    && !FakePlayerGuards.isFakePlayer(joined)
-                    && server.getPlayerList().getPlayer(joined.getUUID()) == joined) {
-                syncOnlineSnapshot(joined, server);
-                sync(joined);
-            }
-        }));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             ServerPlayer left = handler.player;
             if (left == null || FakePlayerGuards.isFakePlayer(left)
@@ -80,6 +70,12 @@ public final class BackSkinNetwork {
                 sync(newPlayer);
             }
         });
+    }
+
+    /** Called by the account JOIN handler after the authoritative account is loaded. */
+    public static void syncOnJoin(ServerPlayer joined, MinecraftServer server) {
+        syncOnlineSnapshot(joined, server);
+        sync(joined);
     }
 
     /** Called only after a saved equip/access change, or to reassert existing saved state. */
@@ -115,7 +111,7 @@ public final class BackSkinNetwork {
     }
 
     private static void syncOnlineSnapshot(ServerPlayer recipient, MinecraftServer server) {
-        if (recipient == null || recipient.hasDisconnected() || FakePlayerGuards.isFakePlayer(recipient)
+        if (!canReceive(recipient) || FakePlayerGuards.isFakePlayer(recipient)
                 || server == null || server.getPlayerList() == null) {
             return;
         }
@@ -124,7 +120,7 @@ public final class BackSkinNetwork {
                     || FakePlayerGuards.isFakePlayer(online)) {
                 continue;
             }
-            send(recipient, appearance(online));
+            ServerPlayNetworking.send(recipient, appearance(online));
         }
     }
 
@@ -145,8 +141,12 @@ public final class BackSkinNetwork {
         return new Appearance(ownerUuid, skin);
     }
 
+    private static boolean canReceive(ServerPlayer observer) {
+        return observer != null && !observer.hasDisconnected() && ServerPlayNetworking.canSend(observer, Appearance.TYPE);
+    }
+
     private static void send(ServerPlayer observer, Appearance appearance) {
-        if (observer != null && !observer.hasDisconnected() && ServerPlayNetworking.canSend(observer, Appearance.TYPE)) {
+        if (canReceive(observer)) {
             ServerPlayNetworking.send(observer, appearance);
         }
     }

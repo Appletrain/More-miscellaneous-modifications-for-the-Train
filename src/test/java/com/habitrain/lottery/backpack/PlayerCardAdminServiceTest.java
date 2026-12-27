@@ -13,6 +13,26 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PlayerCardAdminServiceTest {
     @Test
+    void liveSnapshotCombinesOnlineFactionsWithOneCommittedVirtualCardSnapshot() {
+        var file = new LocalBackpackStore.FileRoot();
+        file.cards.put("killer", 10);
+        file.selfSelectCards = 2;
+        file.limitBreakCards = 3;
+        var live = Map.of(FactionCardType.KILLER, 5);
+        var snapshot = PlayerCardAdminService.liveSnapshot(live, LocalBackpackStore.parseRoot(file));
+        assertEquals(ONLINE_LIVE, snapshot.status());
+        assertEquals(5, snapshot.cards().get("killer"));
+        assertEquals(2, snapshot.cards().get("self_select"));
+        assertEquals(3, snapshot.cards().get("limit_break"));
+        var missing = PlayerCardAdminService.liveSnapshot(live, LocalBackpackStore.LoadResult.missing());
+        assertEquals(5, missing.cards().get("killer"));
+        assertEquals(0, missing.cards().get("self_select"));
+        var corrupt = PlayerCardAdminService.liveSnapshot(live, LocalBackpackStore.LoadResult.corrupt(null));
+        assertEquals(PlayerCardAdminModels.CardStoreStatus.CORRUPT, corrupt.status());
+        assertTrue(corrupt.cards().values().stream().allMatch(count -> count == 0));
+    }
+
+    @Test
     void onlineSetUsesDeltaPersistsAndResends() {
         FakeOnlineCardAccess live = new FakeOnlineCardAccess(2, true);
 

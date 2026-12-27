@@ -22,6 +22,52 @@ class PlayerLotteryStoreResetTest {
     }
 
     @Test
+    void initialJoinPreservesBothCalendarAndDailyTaskGenerations() throws Exception {
+        WorldLotteryPaths.initForTests(temp);
+        var store = PlayerLotteryStore.get();
+        var id = UUID.randomUUID();
+        var file = WorldLotteryPaths.playerFile(id);
+        var backup = AtomicJsonFiles.bakPath(file);
+        store.adoptJoin(id);
+        store.markDirty(id);
+        store.update(id, data -> data.lastLoginEpochDay = 20001);
+        assertTrue(store.flush(id));
+        String calendar = Files.readString(file);
+        store.update(id, data -> data.dailyTaskProgress.put("login", 1));
+        assertTrue(store.flush(id));
+        store.finishNewAccount(id);
+        assertEquals(calendar, Files.readString(backup));
+        store.reset();
+        var loaded = store.adoptJoin(id);
+        assertEquals(20001, loaded.lastLoginEpochDay);
+        assertEquals(1, loaded.dailyTaskProgress.get("login"));
+    }
+
+    @Test
+    void initialJoinWithNoDailyWriteSeedsBackupAndKeepsFailedWriteDirty() throws Exception {
+        WorldLotteryPaths.initForTests(temp);
+        var store = PlayerLotteryStore.get();
+        var id = UUID.randomUUID();
+        var file = WorldLotteryPaths.playerFile(id);
+        store.adoptJoin(id);
+        store.update(id, data -> data.lastLoginEpochDay = 20001);
+        store.beginDeferredFlush();
+        try {
+            store.finishNewAccount(id);
+            assertTrue(store.isDirty(id));
+            assertFalse(Files.exists(file));
+        } finally {
+            store.endDeferredFlush();
+        }
+        store.finishNewAccount(id);
+        assertFalse(store.isDirty(id));
+        assertEquals(-1L, Files.mismatch(file, AtomicJsonFiles.bakPath(file)));
+        Files.delete(file);
+        store.reset();
+        assertEquals(20001, store.adoptJoin(id).lastLoginEpochDay);
+    }
+
+    @Test
     void resetTurnsOffStoreAndDropsCache() throws Exception {
         WorldLotteryPaths.initForTests(temp);
         PlayerLotteryStore store = PlayerLotteryStore.get();

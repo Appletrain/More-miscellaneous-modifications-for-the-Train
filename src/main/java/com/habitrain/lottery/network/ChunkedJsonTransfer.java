@@ -119,6 +119,15 @@ public final class ChunkedJsonTransfer {
             ChunkFactory<P> factory
     ) {
         Objects.requireNonNull(factory, "factory");
+        return packets(validatedPieces(fullJson, maxChunkChars, maxChunkUtf8Bytes, maxChunks, maxTotalUtf8Bytes), factory);
+    }
+
+    static List<String> validatedS2CPieces(String json) {
+        return validatedPieces(json, S2C_CHUNK_CHARS, S2C_CHUNK_MAX_UTF8_BYTES, S2C_MAX_CHUNKS, S2C_MAX_TOTAL_UTF8_BYTES);
+    }
+
+    private static List<String> validatedPieces(String fullJson, int maxChunkChars, int maxChunkUtf8Bytes,
+                                                 int maxChunks, int maxTotalUtf8Bytes) {
         String safe = fullJson == null ? "" : fullJson;
         int totalBytes = utf8Length(safe);
         if (totalBytes > maxTotalUtf8Bytes) {
@@ -130,6 +139,10 @@ public final class ChunkedJsonTransfer {
             throw new IllegalArgumentException(
                     "JSON payload exceeds max chunk count (" + pieces.size() + " > " + maxChunks + ")");
         }
+        return pieces;
+    }
+
+    static <P> List<P> packets(List<String> pieces, ChunkFactory<P> factory) {
         UUID transferId = UUID.randomUUID();
         if (LOGICAL_TRANSFER.equals(transferId)) {
             transferId = new UUID(1L, 1L);

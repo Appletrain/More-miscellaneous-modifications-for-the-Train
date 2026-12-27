@@ -46,6 +46,44 @@ class BackpackJoinOverlaySingleWriteTest {
     }
 
     @Test
+    void joinSeedsBothFilesAndUnchangedReconnectDoesNotRewriteEither() throws Exception {
+        UUID player = UUID.randomUUID();
+        var cards = Map.of(FactionCardType.KILLER, 4);
+        assertTrue(BackpackJoinService.persistOverlay(player, LocalBackpackStore.loadResult(player), cards));
+        Path primary = MetaFeaturePaths.backpackPlayer(player);
+        Path backup = AtomicJsonFiles.bakPath(primary);
+        assertEquals(-1L, Files.mismatch(primary, backup));
+        var stamp = java.nio.file.attribute.FileTime.fromMillis(1_650_000_000_000L);
+        Files.setLastModifiedTime(primary, stamp);
+        Files.setLastModifiedTime(backup, stamp);
+        assertTrue(BackpackJoinService.persistOverlay(player, LocalBackpackStore.loadResult(player), cards));
+        assertEquals(stamp, Files.getLastModifiedTime(primary));
+        assertEquals(stamp, Files.getLastModifiedTime(backup));
+        Files.writeString(backup, "{broken");
+        assertTrue(BackpackJoinService.persistOverlay(player, LocalBackpackStore.loadResult(player), cards));
+        assertEquals(4, LocalBackpackStore.loadFromPath(backup).cards().get("killer"));
+    }
+
+    @Test
+    void pendingOverlayClearsProtectionButKeepsReceiptsAndVirtualBalances() {
+        UUID player = UUID.randomUUID();
+        assertTrue(LocalBackpackStore.applyOnce(player, "test-receipt", root -> {
+            root.cards.put("killer", 4);
+            root.selfSelectCards = 2;
+            root.limitBreakCards = 3;
+        }));
+        var pending = LocalBackpackStore.loadResult(player);
+        assertTrue(pending.factionCardsPendingJoin());
+        assertTrue(BackpackJoinService.persistOverlay(player, pending, Map.of(FactionCardType.KILLER, 7)));
+        var saved = LocalBackpackStore.loadResult(player);
+        assertFalse(saved.factionCardsPendingJoin());
+        assertEquals(7, saved.cards().get("killer"));
+        assertEquals(2, saved.selfSelectCards());
+        assertEquals(3, saved.limitBreakCards());
+        assertTrue(saved.rewardReceipts().contains("test-receipt"));
+    }
+
+    @Test
     void joinOverlaySuppressesIntermediateMixinWritesAndPersistsOnce() {
         UUID player = UUID.randomUUID();
         Map<String, Integer> authoritativeLocal = new LinkedHashMap<>();

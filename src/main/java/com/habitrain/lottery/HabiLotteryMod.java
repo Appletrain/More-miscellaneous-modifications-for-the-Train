@@ -190,21 +190,37 @@ public final class HabiLotteryMod implements ModInitializer {
                 handler.disconnect(net.minecraft.network.chat.Component.translatable("habitrain_lottery.sync.recovery"));
                 return;
             }
-            PlayerLotteryStore.get().onPlayerJoin(handler.player);
-            LoginRewardService.onPlayerJoin(handler.player);
-            // 登录即完成当日「每日登录」任务，奖励仍需玩家在面板上手动领取。
-            DailyLoginRewardTask.onLogin(handler.player);
             UUID id = handler.player.getUUID();
-            s.execute(() -> {
+            var store = PlayerLotteryStore.get();
+            boolean seed = store.loadForLogin(handler.player);
+            try {
+                LoginRewardService.onPlayerJoin(handler.player);
+                // 登录即完成当日「每日登录」任务，奖励仍需玩家在面板上手动领取。
+                DailyLoginRewardTask.onLogin(handler.player);
+            } finally {
+                if (seed) store.finishNewAccount(id);
+            }
+            // Fabric may invoke JOIN before PlayerList publishes this UUID. Unlike execute(), tell()
+            // cannot run inline here. A replacement connection must not inherit the previous callback.
+            s.tell(new net.minecraft.server.TickTask(s.getTickCount(), () -> {
                 ServerPlayer p = s.getPlayerList().getPlayer(id);
-                if (p != null && !p.hasDisconnected() && !FakePlayerGuards.isFakePlayer(p)) {
-                    BackpackJoinService.apply(p);
-                    com.habitrain.lottery.card.CardActivationJournal.recover(p.getUUID());
-                    com.habitrain.lottery.backpack.LocalBackpackStore.syncCommitted(p);
+                if (p != null && p.connection == handler && !p.hasDisconnected() && !FakePlayerGuards.isFakePlayer(p)) {
+                    boolean mirrored = BackpackJoinService.applyForJoin(p);
+                    if (!mirrored || store.isLoadFailed(id) || com.habitrain.lottery.card.CardActivationJournal.hasPending(id)) {
+                        com.habitrain.lottery.card.CardActivationJournal.recover(id);
+                        com.habitrain.lottery.backpack.LocalBackpackStore.syncCommitted(p);
+                        mirrored = false;
+                    }
                     com.habitrain.lottery.card.FactionCardRefunds.recoverPending(p);
-                    com.habitrain.lottery.mail.RewardDelivery.recoverPending(p);
+                    try {
+                        com.habitrain.lottery.skin.BackSkinNetwork.syncOnJoin(p, s);
+                    } catch (RuntimeException failure) {
+                        LOGGER.warn("Back appearance failed for {}, continuing reward recovery", id, failure);
+                        mirrored = false;
+                    }
+                    com.habitrain.lottery.mail.RewardDelivery.recoverOnJoin(p, mirrored);
                 }
-            });
+            }));
         });
 
         ServerPlayConnectionEvents.DISCONNECT.register((handler, s) -> {

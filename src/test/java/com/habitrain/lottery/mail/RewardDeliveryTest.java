@@ -38,6 +38,18 @@ class RewardDeliveryTest {
         LotteryDayClock.resetAll();
     }
 
+    @Test void joinFastPathRejectsExistingDeliveryDirectoryIncludingBackupOnly() throws Exception {
+        assertTrue(RewardDelivery.noDeliveryDirectory(player));
+        saveIntent(new RewardDelivery.Plan(List.of(MailReward.greenApples(10)), List.of(), null));
+        Path primary = RewardDelivery.path(player, key);
+        Files.move(primary, AtomicJsonFiles.bakPath(primary));
+        assertFalse(RewardDelivery.noDeliveryDirectory(player));
+        RewardDelivery.recoverPending(player, false);
+        assertEquals(10, PlayerLotteryStore.get().getGreenApples(player));
+        RewardDelivery.recoverPending(player, false);
+        assertEquals(10, PlayerLotteryStore.get().getGreenApples(player));
+    }
+
     @Test void playerCommitSurvivesBackpackFailureAndRestartWithoutSecondAppleGrant() throws Exception {
         assertTrue(LocalBackpackStore.save(player, LocalBackpackStore.defaultCards()));
         Path blocker = blockBackup(MetaFeaturePaths.backpackPlayer(player));
