@@ -16,13 +16,59 @@ import java.nio.file.StandardCopyOption;
 
 /**
  * Pure client-local preference store ({@code config/habitrain_lottery-client.json}) for the
- * on-demand skin streaming runtime, memory tier, and standalone texture quality.
+ * on-demand skin streaming runtime, memory tier, standalone texture quality, and wardrobe
+ * hat display mode.
  */
 @Environment(EnvType.CLIENT)
 public final class SkinAssetConfig {
     private static final long GIB = 1024L * 1024L * 1024L;
     private static final long MIB = 1024L * 1024L;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+
+    public enum HatVisibility {
+        SHOW_ALL(0, false, false),
+        OWN_ONLY(1, false, true),
+        HIDE_ALL(2, true, false);
+
+        private final int mode;
+        private final boolean hideAllHats;
+        private final boolean showOwnHatOnly;
+
+        HatVisibility(int mode, boolean hideAllHats, boolean showOwnHatOnly) {
+            this.mode = mode;
+            this.hideAllHats = hideAllHats;
+            this.showOwnHatOnly = showOwnHatOnly;
+        }
+
+        public int mode() {
+            return mode;
+        }
+
+        public boolean hideAllHats() {
+            return hideAllHats;
+        }
+
+        public boolean showOwnHatOnly() {
+            return showOwnHatOnly;
+        }
+
+        public HatVisibility next() {
+            HatVisibility[] vals = values();
+            return vals[(ordinal() + 1) % vals.length];
+        }
+
+        public static HatVisibility fromMode(int mode) {
+            return switch (Math.floorMod(mode, 3)) {
+                case 1 -> OWN_ONLY;
+                case 2 -> HIDE_ALL;
+                default -> SHOW_ALL;
+            };
+        }
+
+        public static HatVisibility fromFlags(boolean hideAllHats, boolean showOwnHatOnly) {
+            return hideAllHats ? HIDE_ALL : showOwnHatOnly ? OWN_ONLY : SHOW_ALL;
+        }
+    }
 
     public enum MemoryTier {
         AUTO,
@@ -64,12 +110,15 @@ public final class SkinAssetConfig {
         boolean onDemandSkinAssets = true;
         String memoryTier = MemoryTier.AUTO.name();
         String skinTextureQuality = TextureQuality.AUTO.name();
+        String hatVisibility;
     }
 
     private static volatile boolean loaded;
     private static volatile boolean onDemandSkinAssets = true;
     private static volatile MemoryTier memoryTier = MemoryTier.AUTO;
     private static volatile TextureQuality skinTextureQuality = TextureQuality.AUTO;
+    private static volatile HatVisibility hatVisibility;
+    private static volatile Path testConfigPathOverride;
 
     private SkinAssetConfig() {
     }
@@ -90,6 +139,7 @@ public final class SkinAssetConfig {
                 onDemandSkinAssets = parsed.onDemandSkinAssets;
                 memoryTier = parseEnum(MemoryTier.class, parsed.memoryTier, MemoryTier.AUTO);
                 skinTextureQuality = parseEnum(TextureQuality.class, parsed.skinTextureQuality, TextureQuality.AUTO);
+                hatVisibility = parseEnum(HatVisibility.class, parsed.hatVisibility, null);
             }
         } catch (Exception e) {
             HabiLotteryMod.LOGGER.warn("Failed reading {}, keeping default skin streaming settings", path, e);
@@ -113,6 +163,12 @@ public final class SkinAssetConfig {
     public static TextureQuality textureQuality() {
         ensureLoaded();
         return skinTextureQuality;
+    }
+
+    /** Returns the persisted local hat display preference, or {@code null} when unset. */
+    public static HatVisibility hatVisibility() {
+        ensureLoaded();
+        return hatVisibility;
     }
 
     public static synchronized void setOnDemandEnabled(boolean enabled) {
@@ -142,6 +198,25 @@ public final class SkinAssetConfig {
         }
         skinTextureQuality = next;
         save();
+    }
+
+    public static synchronized void setHatVisibility(HatVisibility visibility) {
+        ensureLoaded();
+        if (hatVisibility == visibility) {
+            return;
+        }
+        hatVisibility = visibility;
+        save();
+    }
+
+    /** Resets in-memory state and optionally redirects persistence to a temp path for unit tests. */
+    public static synchronized void resetForTest(Path configPathOverride) {
+        testConfigPathOverride = configPathOverride;
+        loaded = false;
+        onDemandSkinAssets = true;
+        memoryTier = MemoryTier.AUTO;
+        skinTextureQuality = TextureQuality.AUTO;
+        hatVisibility = null;
     }
 
     public static EffectiveBudget effectiveBudget() {
@@ -207,8 +282,12 @@ public final class SkinAssetConfig {
         model.onDemandSkinAssets = onDemandSkinAssets;
         model.memoryTier = memoryTier.name();
         model.skinTextureQuality = skinTextureQuality.name();
+        model.hatVisibility = hatVisibility == null ? null : hatVisibility.name();
         try {
-            Files.createDirectories(path.getParent());
+            Path parent = path.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
             Path tmp = path.resolveSibling(path.getFileName() + ".tmp");
             Files.writeString(tmp, GSON.toJson(model) + "\n", StandardCharsets.UTF_8);
             Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
@@ -218,6 +297,10 @@ public final class SkinAssetConfig {
     }
 
     private static Path configPath() {
+        Path override = testConfigPathOverride;
+        if (override != null) {
+            return override;
+        }
         try {
             return FabricLoader.getInstance().getConfigDir().resolve("habitrain_lottery-client.json");
         } catch (Throwable ignored) {
