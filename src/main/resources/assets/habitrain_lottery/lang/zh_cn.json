@@ -1205,7 +1205,7 @@
   "screen.habitrain_lottery.config.skins.runtime_stats": "显存: %s / %s MiB · 贴图上限: %spx · 已载入: %s · 降采样: %s",
   "screen.habitrain_lottery.config.skins.registered_count": "已注册皮肤: %s",
   "screen.habitrain_lottery.config.skins.extension_hint": "皮肤由扩展模组提供，本模组不内置皮肤",
-  "screen.habitrain_lottery.config.skins.command_hint": "命令: /hlt skins · 显存诊断: /hlt skins mem",
+  "screen.habitrain_lottery.config.skins.command_hint": "命令: /hlt skins · 显存诊断: /hlt_skin_mem",
   "screen.habitrain_lottery.config.mail.open_hint": "也可使用 /hlt mail（需 OP）",
   "screen.habitrain_lottery.config.mail.overview_1": "OP 可撰写系统邮件，发放绿苹果 / 阵营卡 / 自选卡。",
   "screen.habitrain_lottery.config.mail.overview_2": "玩家在大厅「邮箱管理」领取。",

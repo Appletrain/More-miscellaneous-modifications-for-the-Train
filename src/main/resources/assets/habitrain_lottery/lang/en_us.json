@@ -1205,7 +1205,7 @@
   "screen.habitrain_lottery.config.skins.runtime_stats": "VRAM: %s / %s MiB · MaxTex: %spx · Loaded: %s · Downsampled: %s",
   "screen.habitrain_lottery.config.skins.registered_count": "Registered skins: %s",
   "screen.habitrain_lottery.config.skins.extension_hint": "Skins are provided by addon mods; none are bundled by default",
-  "screen.habitrain_lottery.config.skins.command_hint": "Command: /hlt skins · Diagnostics: /hlt skins mem",
+  "screen.habitrain_lottery.config.skins.command_hint": "Command: /hlt skins · Diagnostics: /hlt_skin_mem",
   "screen.habitrain_lottery.config.mail.open_hint": "You can also run /hlt mail (OP required)",
   "screen.habitrain_lottery.config.mail.overview_1": "OPs can compose system mail with green apples, role cards, skins, crates, or keys.",
   "screen.habitrain_lottery.config.mail.overview_2": "Players claim attachments from the terminal mailbox in the lobby.",
