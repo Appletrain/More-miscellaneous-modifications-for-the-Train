@@ -91,6 +91,8 @@ mods/
 
 修改账户、邮件和皮肤的命令需要 OP；专用服务器还需要核心的 MenuGate 授权。
 
+客户端可单独运行 `/hlt_skin_mem` 查看皮肤资源的显存占用和加载状态。
+
 ## API 文档
 
 - [玩家资产 API](docs/player-api.md)

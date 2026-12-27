@@ -43,7 +43,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>Owns the {@link SkinMemoryGovernor}, installs {@link SkinAssetApi.Backend}, drives the
  * {@link AssetScopeKind#LOBBY_VISIBLE} proximity scan every 20 ticks while in lobby, manages
  * {@code F3+T} / {@code DISCONNECT} / {@code CLIENT_STOPPING} cleanup, and exposes the
- * {@code /hlt skins mem} diagnostic command.</p>
+ * {@code /hlt_skin_mem} diagnostic command.</p>
  */
 @Environment(EnvType.CLIENT)
 public final class SkinAssetRuntime {
@@ -282,20 +282,17 @@ public final class SkinAssetRuntime {
         }
     }
 
-    // ---- Diagnostic client command: /hlt skins mem ----
+    // ---- Diagnostic client command: /hlt_skin_mem ----
 
     private static void registerDiagnosticCommands() {
-        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
-            for (String root : new String[]{"hlt", "habitrain_lottery"}) {
-                dispatcher.register(ClientCommandManager.literal(root)
-                        .then(ClientCommandManager.literal("skins")
-                                .then(ClientCommandManager.literal("mem")
-                                        .executes(ctx -> {
-                                            ctx.getSource().sendFeedback(formatDiagnostics(GOVERNOR.diagnostics()));
-                                            return 1;
-                                        }))));
-            }
-        });
+        // Fabric consumes unknown arguments under a matching client command root.
+        // Keep both server command roots (hlt and habitrain_lottery) client-free.
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+                dispatcher.register(ClientCommandManager.literal("hlt_skin_mem")
+                        .executes(ctx -> {
+                            ctx.getSource().sendFeedback(formatDiagnostics(GOVERNOR.diagnostics()));
+                            return 1;
+                        })));
     }
 
     public static Component formatDiagnostics(SkinMemoryGovernor.DiagnosticsSnapshot s) {
