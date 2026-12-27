@@ -249,6 +249,21 @@ public final class RewardDelivery {
         com.habitrain.lottery.skin.SkinNetwork.sync(player);
     }
 
+    /** Only JOIN may reuse a just-sent mirror, and only if no delivery journal exists. */
+    public static void recoverOnJoin(ServerPlayer player, boolean mirrored) {
+        if (player == null || !WorldLotteryPaths.ready()) return;
+        if (mirrored && noDeliveryDirectory(player.getUUID())) {
+            com.habitrain.lottery.skin.SkinNetwork.syncAfterJoinAppearance(player);
+            return;
+        }
+        recoverPending(player);
+    }
+
+    static boolean noDeliveryDirectory(UUID uuid) {
+        Path path = directory(uuid);
+        return path != null && Files.notExists(path);
+    }
+
     /** Resume saved intents even when the originating daily task/date or mail has expired. */
     public static void recoverPending(ServerPlayer player) {
         if (player == null || !WorldLotteryPaths.ready()) return;

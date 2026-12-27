@@ -258,6 +258,11 @@ public final class SkinNetwork {
         send(player, false);
     }
 
+    /** The join handler just sent the public appearance and no reward could change it. */
+    public static void syncAfterJoinAppearance(ServerPlayer player) {
+        send(player, false, false);
+    }
+
     public static void syncSounds(ServerPlayer player) {
         if (player == null || player.hasDisconnected() || !ServerPlayNetworking.canSend(player, SoundSnapshot.TYPE)) {
             return;
@@ -286,6 +291,10 @@ public final class SkinNetwork {
     }
 
     private static void send(ServerPlayer player, boolean open) {
+        send(player, open, true);
+    }
+
+    private static void send(ServerPlayer player, boolean open, boolean syncBack) {
         if (player == null || player.hasDisconnected() || !ServerPlayNetworking.canSend(player, Snapshot.TYPE)) {
             return;
         }
@@ -294,7 +303,7 @@ public final class SkinNetwork {
             return;
         }
         syncSounds(player);
-        BackSkinNetwork.sync(player);
+        if (syncBack) BackSkinNetwork.sync(player);
         List<Entry> entries = new ArrayList<>();
         for (var skin : HabiSkinApi.registrations()) {
             entries.add(new Entry(skin.type(), skin.id(), store.isSkinUnlocked(player.getUUID(), skin.type(), skin.id()),

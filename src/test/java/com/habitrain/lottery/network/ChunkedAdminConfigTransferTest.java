@@ -40,6 +40,32 @@ class ChunkedAdminConfigTransferTest {
     @AfterEach
     void tearDown() {
         ChunkedJsonTransfer.clearAll();
+        CrateNetwork.clearCatalogChunks();
+    }
+
+    @Test
+    void catalogChunksReuseOnlyTextAcrossFortyIndependentTransfers() {
+        String text = "[\"" + "皮肤🚂".repeat(10_000) + "\"]";
+        var first = new CrateNetwork.CatalogS2C(text).toWireChunks();
+        assertTrue(first.size() > 1);
+        var ids = new java.util.HashSet<UUID>();
+        ids.add(first.getFirst().transferId());
+        for (int i = 1; i < 40; i++) {
+            var next = new CrateNetwork.CatalogS2C(text).toWireChunks();
+            UUID transfer = next.getFirst().transferId();
+            assertTrue(ids.add(transfer));
+            assertEquals(first.size(), next.size());
+            for (int j = 0; j < next.size(); j++) {
+                assertEquals(transfer, next.get(j).transferId());
+                assertEquals(j, next.get(j).chunkIndex());
+                assertEquals(first.size(), next.get(j).chunkCount());
+                org.junit.jupiter.api.Assertions.assertSame(first.get(j).json(), next.get(j).json());
+            }
+        }
+        assertEquals("[]", new CrateNetwork.CatalogS2C("[]").toWireChunks().getFirst().json());
+        CrateNetwork.clearCatalogChunks();
+        var refreshed = new CrateNetwork.CatalogS2C(text).toWireChunks();
+        org.junit.jupiter.api.Assertions.assertNotSame(first.getFirst().json(), refreshed.getFirst().json());
     }
 
     @Test

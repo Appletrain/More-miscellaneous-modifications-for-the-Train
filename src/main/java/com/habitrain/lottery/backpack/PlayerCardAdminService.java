@@ -36,11 +36,9 @@ public final class PlayerCardAdminService {
         if (player == null) {
             return new CardSnapshot(CardStoreStatus.MISSING, Map.of());
         }
-        CardSnapshot snapshot = snapshotOnline(new ServerOnlineCardAccess(player));
-        Map<String, Integer> cards = new LinkedHashMap<>(snapshot.cards());
-        cards.put("self_select", LocalBackpackStore.selfSelectCards(player.getUUID()));
-        cards.put("limit_break", LocalBackpackStore.limitBreakCards(player.getUUID()));
-        return new CardSnapshot(snapshot.status(), PlayerCardAdminModels.orderedCards(cards));
+        // Read the corruption status and both virtual balances from the same disk snapshot.
+        var load = LocalBackpackStore.loadResult(player.getUUID());
+        return liveSnapshot(load.corrupt() ? null : BackpackManager.getCards(player), load);
     }
 
     public static CardSnapshot snapshotOnline(OnlineCardAccess access) {
@@ -50,8 +48,16 @@ public final class PlayerCardAdminService {
         if (access.storageCorrupt()) {
             return new CardSnapshot(CardStoreStatus.CORRUPT, Map.of());
         }
+        return liveSnapshot(access.cards(), LocalBackpackStore.LoadResult.missing());
+    }
+
+    static CardSnapshot liveSnapshot(Map<FactionCardType, Integer> live, LocalBackpackStore.LoadResult load) {
         Map<String, Integer> cards = new LinkedHashMap<>();
-        Map<FactionCardType, Integer> live = access.cards();
+        if (load.corrupt()) {
+            return new CardSnapshot(CardStoreStatus.CORRUPT, PlayerCardAdminModels.orderedCards(cards));
+        }
+        cards.put("self_select", load.selfSelectCards());
+        cards.put("limit_break", load.limitBreakCards());
         for (FactionCardType type : FactionCardType.values()) {
             if (type != FactionCardType.NONE) {
                 cards.put(type.questKey.toLowerCase(java.util.Locale.ROOT),

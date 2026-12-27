@@ -245,6 +245,13 @@ public final class LotteryNetwork {
             return false;
         }
         try {
+            // Logical payloads and their wire chunks share a channel. Check before splitting large JSON.
+            if (!ServerPlayNetworking.canSend(player, payload.type())) {
+                HabiLotteryMod.LOGGER.debug(
+                        "skip S2C {} to {}: client cannot receive it",
+                        payload.type().id(), player.getGameProfile().getName());
+                return false;
+            }
             if (payload instanceof PlayerListS2C list
                     && ChunkedJsonTransfer.LOGICAL_TRANSFER.equals(list.transferId())) {
                 return sendChunks(player, list.toWireChunks());
@@ -268,12 +275,6 @@ public final class LotteryNetwork {
             if (payload instanceof SelfSelectAdminNetwork.ConfigS2C cfg
                     && ChunkedJsonTransfer.LOGICAL_TRANSFER.equals(cfg.transferId())) {
                 return sendChunks(player, cfg.toWireChunks());
-            }
-            if (!ServerPlayNetworking.canSend(player, payload.type())) {
-                HabiLotteryMod.LOGGER.debug(
-                        "skip S2C {} to {}: client cannot receive it",
-                        payload.type().id(), player.getGameProfile().getName());
-                return false;
             }
             ServerPlayNetworking.send(player, payload);
             return true;
@@ -317,6 +318,7 @@ public final class LotteryNetwork {
         if (player == null || player.hasDisconnected() || !WorldLotteryPaths.ready()
                 || PlayerLotteryStore.get().isLoadFailed(player.getUUID())) return;
         try {
+            if (!ServerPlayNetworking.canSend(player, DailyTaskBoardS2C.TYPE)) return;
             String json = GSON.toJson(com.habitrain.lottery.daily.DailyTaskBoardService.snapshot(player, shopReceipt));
             sendIfSupported(player, new DailyTaskBoardS2C(json, open));
         } catch (RuntimeException error) {
@@ -367,6 +369,7 @@ public final class LotteryNetwork {
         MailboxPages.clearAll();
         LotteryAdminServerHandlers.clearAll();
         ChunkedJsonTransfer.clearAll();
+        CrateNetwork.clearCatalogChunks();
         lastOpSyncTick = -1;
     }
 

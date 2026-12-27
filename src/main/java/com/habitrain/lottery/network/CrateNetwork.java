@@ -25,6 +25,15 @@ public final class CrateNetwork {
     public static final String RATE_LIMITED_KEY = "message.habitrain_lottery.crate.rate_limited";
     private static final Gson GSON = new Gson();
 
+    // CrateService reuses one immutable JSON string until the skin or crate revision changes.
+    // Cache at most one normal-sized catalog. Keep transfer ids unique per request.
+    private record CatalogChunks(String json, List<String> pieces) {}
+    private static volatile CatalogChunks catalogChunks;
+
+    static void clearCatalogChunks() {
+        catalogChunks = null;
+    }
+
     private CrateNetwork() {
     }
 
@@ -68,9 +77,13 @@ public final class CrateNetwork {
         }
 
         public List<CatalogS2C> toWireChunks() {
-            return ChunkedJsonTransfer.splitS2C(
-                    json == null ? "[]" : json,
-                    CatalogS2C::new);
+            String text = json == null ? "[]" : json;
+            CatalogChunks cached = catalogChunks;
+            if (cached == null || cached.json() != text) {
+                cached = new CatalogChunks(text, List.copyOf(ChunkedJsonTransfer.validatedS2CPieces(text)));
+                catalogChunks = text.length() <= 524_288 ? cached : null;
+            }
+            return ChunkedJsonTransfer.packets(cached.pieces(), CatalogS2C::new);
         }
 
         public Type<? extends CustomPacketPayload> type() { return TYPE; }

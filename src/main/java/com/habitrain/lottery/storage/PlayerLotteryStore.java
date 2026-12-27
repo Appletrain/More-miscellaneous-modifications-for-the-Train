@@ -268,33 +268,38 @@ public final class PlayerLotteryStore {
     }
 
     public void onPlayerJoin(ServerPlayer player) {
+        if (loadForLogin(player)) flush(player.getUUID());
+    }
+
+    /** Returns true only for a new account that needs a durable seed before JOIN returns. */
+    public boolean loadForLogin(ServerPlayer player) {
         if (player == null || !isTakeoverActive()) {
-            return;
+            return false;
         }
         UUID uuid = player.getUUID();
         onlinePlayers.add(uuid);
-        if (LotteryPlayerSync.blocked(uuid)) return;
+        if (LotteryPlayerSync.blocked(uuid)) return false;
         loadFailed.remove(uuid);
         PlayerLotteryData data = adoptJoin(uuid);
         if (data == null) {
             HabiLotteryMod.LOGGER.error(
                     "Refusing player data load for {} — primary and .bak are unreadable; will not cache or flush zeros",
                     uuid);
-            return;
+            return false;
         }
         boolean stillDirty = isDirty(uuid);
         boolean recovered = recoveredFromBackup.contains(uuid);
         InventorySkinApplier.applyAllEquipped(player, data.equipped);
+        boolean seed = !recovered && !stillDirty && !playerFileExists(uuid);
         // Repair a backup recovery immediately. The first repair write skips copying a
         // corrupt primary back over the valid .bak; later writes use normal backups again.
         if (recovered) {
             if (!flush(uuid)) {
                 HabiLotteryMod.LOGGER.error("Failed repairing recovered player account {}", uuid);
             }
-        // Do not clobber an unflushed dirty entry with a spurious success flush.
-        } else if (!stillDirty && !playerFileExists(uuid)) {
+        } else if (seed) {
+            // The calendar transaction normally writes the first primary immediately.
             markDirty(uuid);
-            flush(uuid);
         }
         HabiLotteryMod.LOGGER.info(
                 "Loaded world player assets for {} (greenApples={}, unlockTypes={}) from {}",
@@ -302,6 +307,20 @@ public final class PlayerLotteryStore {
                 data.greenApples,
                 data.unlocked == null ? 0 : data.unlocked.size(),
                 WorldLotteryPaths.playerFile(uuid));
+        return seed;
+    }
+
+    /** Complete the seed synchronously, including when daily tasks are disabled or login failed. */
+    public void finishNewAccount(UUID uuid) {
+        if (!WorldLotteryPaths.ready() || uuid == null || isLoadFailed(uuid)) return;
+        if (isDirty(uuid) && !flush(uuid)) return; // Retain the dirty cache for the usual retry.
+        Path file = WorldLotteryPaths.playerFile(uuid);
+        if (file == null) return;
+        Path backup = AtomicJsonFiles.bakPath(file);
+        // A second successful write already preserved the calendar as the previous generation.
+        if (Files.notExists(backup) && !AtomicJsonFiles.copyFile(file, backup, true, false)) {
+            HabiLotteryMod.LOGGER.error("Failed to seed the initial player backup for {}", uuid);
+        }
     }
 
     /**
